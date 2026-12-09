@@ -79,3 +79,12 @@ def test_evaluate_reports_target_collapse_instead_of_crashing(schema) -> None:
     assert result.target_collapsed
     assert result.tstr.roc_auc == 0.5
     assert result.as_dict()["target_collapsed"] is True
+
+
+def test_utility_retained_measures_lift_over_chance() -> None:
+    from synthbench.evaluation import utility_retained
+
+    assert utility_retained(0.5, 0.64) == 0.0  # chance-level synthetic data keeps nothing
+    assert utility_retained(0.64, 0.64) == 1.0
+    assert abs(utility_retained(0.57, 0.64) - 0.5) < 1e-9
+    assert utility_retained(0.7, 0.5) == 0.0  # degenerate ceiling

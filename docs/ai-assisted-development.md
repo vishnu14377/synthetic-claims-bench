@@ -29,6 +29,13 @@ those checks were and what they caught.
 - **A test that passed by luck.** The utility test's synthetic fixture had such a weak planted signal that ROC
   AUC landed at 0.599 against a 0.6 threshold. The fix was to strengthen the fixture's signal so the test
   measures the model rather than noise, not to lower the threshold.
+- **A metric that flattered bad models.** The first utility metric was TSTR AUC ÷ TRTR AUC. Reviewing the first
+  full results showed TVAE, whose synthetic data contained no positive rows at all, still scoring 0.79 "utility",
+  because a useless model gets AUC 0.5, not 0. The metric now measures lift retained above chance:
+  (TSTR − 0.5) / (TRTR − 0.5). TVAE correctly drops to 0, and the composite score and rankings were recomputed.
+- **A crash that would have hidden a finding.** The first full run crashed when TVAE generated no minority-class
+  rows, and it lost the earlier models' results with it. Collapse is now recorded as a result (chance-level
+  utility plus a `target_collapsed` flag), and results are written after every model.
 - **CTGAN batch-size constraint.** CTGAN requires `batch_size` to be a multiple of `pac` (10). The HPO search
   space uses only valid values rather than letting trials fail at runtime.
 - **SageMaker image availability.** I confirmed the `pytorch-training:2.3-gpu-py311` image resolves for the

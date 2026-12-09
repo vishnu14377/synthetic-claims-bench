@@ -102,7 +102,7 @@ def render_markdown(results: dict[str, Any]) -> str:
         f"Train rows: {d['train_rows']:,} · holdout rows: {d['holdout_rows']:,} · "
         f"30-day readmission rate: {d['positive_rate']:.1%}",
         "",
-        "| Model | Score | Marginals | Pairwise | Detection AUC ↓ | TSTR AUC | Utility ratio | DCR ratio | Privacy | Fit (s) |",
+        "| Model | Score | Marginals | Pairwise | Detection AUC ↓ | TSTR AUC | Utility kept | DCR ratio | Privacy | Fit (s) |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, m in results["models"].items():

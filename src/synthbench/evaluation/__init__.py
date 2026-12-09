@@ -14,6 +14,23 @@ from synthbench.evaluation.privacy import PrivacyReport, dcr_report
 from synthbench.evaluation.utility import POSITIVE, TargetCollapsedError, TaskScores, train_and_score
 
 
+def utility_retained(tstr_auc: float, trtr_auc: float) -> float:
+    """Share of the real-data model's lift over chance (AUC 0.5) that synthetic training keeps.
+
+    A plain TSTR/TRTR ratio flatters weak generators: a useless model still scores
+    0.5 / 0.64 = 0.78. Measuring from chance gives it 0, which is what it is worth.
+    """
+    lift = trtr_auc - 0.5
+    if lift <= 0:
+        return 0.0
+    return float(np.clip((tstr_auc - 0.5) / lift, 0.0, 1.0))
+
+
+def composite_score(marginal: float, pairwise: float, detection_auc: float, utility: float) -> float:
+    detect = max(0.0, 1.0 - 2.0 * abs(detection_auc - 0.5))
+    return float(np.mean([marginal, pairwise, detect, utility]))
+
+
 @dataclass
 class Evaluation:
     marginal: float
@@ -27,7 +44,7 @@ class Evaluation:
 
     @property
     def utility_ratio(self) -> float:
-        return self.tstr.roc_auc / self.trtr.roc_auc
+        return utility_retained(self.tstr.roc_auc, self.trtr.roc_auc)
 
     @property
     def score(self) -> float:
@@ -37,8 +54,7 @@ class Evaluation:
         because a high-fidelity generator that copies rows should not be rescued by
         its average.
         """
-        detect = max(0.0, 1.0 - 2.0 * abs(self.detection_auc - 0.5))
-        return float(np.mean([self.marginal, self.pairwise, detect, min(self.utility_ratio, 1.0)]))
+        return composite_score(self.marginal, self.pairwise, self.detection_auc, self.utility_ratio)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -80,4 +96,4 @@ def evaluate(
     )
 
 
-__all__ = ["Evaluation", "evaluate"]
+__all__ = ["Evaluation", "composite_score", "evaluate", "utility_retained"]

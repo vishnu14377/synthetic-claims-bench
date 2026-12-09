@@ -15,7 +15,7 @@ METRICS = [
     ("marginal", "Marginals"),
     ("pairwise", "Pairwise"),
     ("detect", "Undetectability"),
-    ("utility_ratio", "Utility (TSTR/TRTR)"),
+    ("utility_ratio", "Utility kept vs. real"),
 ]
 COLORS = ["#4C6EF5", "#12B886", "#F59F00", "#E64980"]
 

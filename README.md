@@ -19,7 +19,52 @@ Everything runs locally, or on **Amazon SageMaker** with Managed Spot training a
 
 ## Results
 
-<!-- RESULTS -->
+![scores](results/scores.png)
+
+Train rows: 21,000 · holdout rows: 9,000 · 30-day readmission rate: 8.8%
+
+| Model | Score | Marginals | Pairwise | Detection AUC ↓ | TSTR AUC | Utility kept | DCR ratio | Privacy | Fit (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| copy of train (sanity check) | 0.990 | 0.993 | 0.992 | 0.502 | 0.633 | 0.98 | 0.00 | **FAIL** | 0 |
+| diffusion | 0.729 | 0.920 | 0.897 | 0.814 | 0.599 | 0.73 | 1.13 | pass | 208 |
+| ctgan | 0.668 | 0.921 | 0.964 | 0.892 | 0.578 | 0.57 | 1.13 | pass | 299 |
+| gaussian_copula | 0.477 | 0.842 | 0.938 | 0.999 | 0.517 | 0.12 | 1.58 | pass | 7 |
+| tvae | 0.445 | 0.837 | 0.934 | 0.995 | 0.500 (target collapsed) | 0.00 | 0.76 | **FAIL** | 74 |
+
+Real-data ceiling (TRTR): ROC AUC 0.636, PR AUC 0.157, recall@top10% 0.217
+
+Minority augmentation (real train + conditionally generated readmissions):
+
+| Model | ROC AUC | PR AUC | Recall @ top 10% |
+|---|---|---|---|
+| real only | 0.636 | 0.157 | 0.217 |
+| + diffusion | 0.619 | 0.137 | 0.192 |
+| + ctgan | 0.596 | 0.125 | 0.168 |
+| + gaussian_copula | 0.633 | 0.152 | 0.226 |
+| + tvae | n/a (no positive rows generated) | | |
+
+Setup: 30,000 patients sampled from the cleaned table (one row per patient), 70/30 stratified split, seed 7.
+CTGAN and TVAE ran 150 epochs; diffusion ran 600 epochs (~12K optimizer steps). Trained on an Apple-silicon laptop.
+"Utility kept" is the share of the real-data model's lift over chance (AUC 0.5) that training on synthetic
+data retains. Full metrics are in [`results/metrics.json`](results/metrics.json).
+
+### What the numbers say
+
+- **Diffusion ranks first** once it gets a fair training budget. It keeps 73% of the real model's predictive
+  lift and passes the privacy gate. At 100 epochs (~2K steps) it ranked last; diffusion models are hungrier
+  for training steps than GANs.
+- **CTGAN preserves column relationships best** (pairwise 0.96) but keeps less of the predictive signal (57%).
+- **Gaussian Copula trains about 40x faster than CTGAN** but keeps almost none of the readmission signal (12%). It is fine for
+  test fixtures and not for modeling.
+- **TVAE collapsed the 9% minority class.** It generated zero readmissions, *and* its rows sit closer to
+  training records than real unseen patients do (DCR ratio 0.76), so it fails the privacy gate. Without the
+  gate and the collapse check, its respectable marginals (0.84) would have hidden both problems.
+- **No generator is indistinguishable yet.** The best detection AUC is 0.81, so a classifier can still tell
+  synthetic rows apart. That is the main target for SageMaker HPO.
+- **Augmentation did not help here.** Adding synthetic readmissions to real training data slightly lowered ROC
+  AUC for every model. Gradient boosting already copes with 9% prevalence, and imperfect synthetic positives
+  add noise. Augmentation is not a free win; it has to be measured per task, which is why it is a separate table.
+
 
 ## How it works
 
