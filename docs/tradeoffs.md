@@ -48,7 +48,8 @@ Other choices:
    The **detection AUC** is the strictest test: a gradient-boosted classifier tries to tell real rows from
    synthetic ones. 0.5 means it can't.
 2. **Utility.** Train on synthetic, test on real (TSTR), compared with train on real, test on real (TRTR). The
-   ratio is what matters to a data science consumer. I also report recall in the top 10% of risk scores,
+   comparison is measured from chance, (TSTR − 0.5) / (TRTR − 0.5): a plain ratio gives a useless generator
+   ~0.8 because random guessing already scores AUC 0.5. I also report recall in the top 10% of risk scores,
    because that's how a care-management team uses a readmission model: they can only call so many patients.
 3. **Privacy.** Distance to closest record (DCR) against the training set, benchmarked against real holdout
    rows the model never saw. A model that memorizes produces synthetic rows *closer* to training rows than
