@@ -1,0 +1,63 @@
+{
+  "seed": 7,
+  "data": {
+    "source": "uci",
+    "cache_dir": "data",
+    "max_rows": 30000,
+    "holdout_fraction": 0.3
+  },
+  "models": [
+    {
+      "name": "gaussian_copula",
+      "enabled": true,
+      "params": {
+        "default_distribution": "beta"
+      }
+    },
+    {
+      "name": "ctgan",
+      "enabled": true,
+      "params": {
+        "epochs": 150,
+        "batch_size": 500
+      }
+    },
+    {
+      "name": "tvae",
+      "enabled": true,
+      "params": {
+        "epochs": 150,
+        "batch_size": 500
+      }
+    },
+    {
+      "name": "diffusion",
+      "enabled": true,
+      "params": {
+        "epochs": 600,
+        "timesteps": 500,
+        "hidden_dim": 512,
+        "n_layers": 4
+      }
+    }
+  ],
+  "evaluation": {
+    "max_eval_rows": 10000,
+    "privacy_rows": 5000,
+    "detection_folds": 3,
+    "augment_multiplier": 1.0,
+    "privacy_gate": {
+      "min_dcr_ratio": 0.9,
+      "max_exact_match_multiplier": 1.5,
+      "exact_match_slack": 0.01
+    }
+  },
+  "tracking": {
+    "backend": "local",
+    "output_dir": "runs",
+    "experiment": "synthetic-claims-bench",
+    "mlflow_tracking_uri": null,
+    "save_generators": true,
+    "sample_rows_to_save": 2000
+  }
+}

@@ -11,9 +11,10 @@
   },
   "models": {
     "copy_of_train": {
-      "score": 0.9903878104687633,
+      "status": "succeeded",
+      "score": 0.9900176739927905,
       "marginal": 0.9927265512265513,
-      "pairwise": 0.9921188708950305,
+      "pairwise": 0.9906383249911392,
       "detection_auc": 0.5017886296296297,
       "utility_ratio": 0.9802830790127312,
       "tstr": {
@@ -64,125 +65,11 @@
       "privacy_pass": false,
       "augmented": null
     },
-    "diffusion": {
-      "score": 0.7294825951875896,
-      "marginal": 0.9202907647907648,
-      "pairwise": 0.8968711275872465,
-      "detection_auc": 0.8144071851851852,
-      "utility_ratio": 0.7295828587427178,
-      "tstr": {
-        "roc_auc": 0.5992482017244051,
-        "pr_auc": 0.12571459435257248,
-        "recall_at_top10": 0.17189460476787954
-      },
-      "trtr": {
-        "roc_auc": 0.63603417423408,
-        "pr_auc": 0.15657641392002142,
-        "recall_at_top10": 0.21706398996235884
-      },
-      "privacy": {
-        "dcr_median_synthetic": 2.698693633079529,
-        "dcr_median_holdout": 2.3926048278808594,
-        "dcr_ratio": 1.1279311993488592,
-        "exact_match_synthetic": 0.0,
-        "exact_match_holdout": 0.0,
-        "too_close_rate": 0.02
-      },
-      "per_column": {
-        "time_in_hospital": 0.8678253968253968,
-        "num_lab_procedures": 0.8995873015873016,
-        "num_procedures": 0.8677777777777778,
-        "num_medications": 0.8892857142857143,
-        "number_outpatient": 0.884047619047619,
-        "number_emergency": 0.8929365079365079,
-        "number_inpatient": 0.906984126984127,
-        "number_diagnoses": 0.8870793650793651,
-        "race": 0.9143015873015873,
-        "gender": 0.9798888888888889,
-        "age": 0.9122380952380953,
-        "admission_type": 0.902031746031746,
-        "discharge_group": 0.9451111111111111,
-        "admission_source": 0.9898412698412699,
-        "payer_code": 0.8981111111111111,
-        "medical_specialty": 0.8725079365079365,
-        "primary_dx_group": 0.9133968253968254,
-        "a1c_result": 0.9576031746031747,
-        "insulin": 0.9409841269841269,
-        "med_change": 0.9312857142857143,
-        "diabetes_med": 0.9957777777777778,
-        "readmit_30d": 0.9977936507936509
-      },
-      "fit_seconds": 207.7431541670012,
-      "sample_seconds": 32.879777250003826,
-      "privacy_pass": true,
-      "augmented": {
-        "roc_auc": 0.6193285316095298,
-        "pr_auc": 0.1365269776127963,
-        "recall_at_top10": 0.191969887076537
-      }
-    },
-    "ctgan": {
-      "score": 0.6684895051321134,
-      "marginal": 0.9211753246753246,
-      "pairwise": 0.964312309177289,
-      "detection_auc": 0.8919207407407409,
-      "utility_ratio": 0.5723118681573216,
-      "tstr": {
-        "roc_auc": 0.5778539723891449,
-        "pr_auc": 0.11408221124169085,
-        "recall_at_top10": 0.15181932245922208
-      },
-      "trtr": {
-        "roc_auc": 0.63603417423408,
-        "pr_auc": 0.15657641392002142,
-        "recall_at_top10": 0.21706398996235884
-      },
-      "privacy": {
-        "dcr_median_synthetic": 2.693269371986389,
-        "dcr_median_holdout": 2.3926048278808594,
-        "dcr_ratio": 1.125664104912732,
-        "exact_match_synthetic": 0.0,
-        "exact_match_holdout": 0.0,
-        "too_close_rate": 0.0134
-      },
-      "per_column": {
-        "time_in_hospital": 0.9763174603174603,
-        "num_lab_procedures": 0.9182857142857144,
-        "num_procedures": 0.8808730158730158,
-        "num_medications": 0.9197460317460318,
-        "number_outpatient": 0.9317936507936508,
-        "number_emergency": 0.8956984126984127,
-        "number_inpatient": 0.9873492063492063,
-        "number_diagnoses": 0.9479841269841269,
-        "race": 0.7718095238095237,
-        "gender": 0.9803650793650793,
-        "age": 0.8165396825396826,
-        "admission_type": 0.9582857142857143,
-        "discharge_group": 0.849015873015873,
-        "admission_source": 0.9372380952380952,
-        "payer_code": 0.9552222222222222,
-        "medical_specialty": 0.9055396825396825,
-        "primary_dx_group": 0.8292857142857143,
-        "a1c_result": 0.919,
-        "insulin": 0.9374603174603174,
-        "med_change": 0.9939523809523809,
-        "diabetes_med": 0.9728730158730159,
-        "readmit_30d": 0.9812222222222222
-      },
-      "target_collapsed": false,
-      "fit_seconds": 299.3241188329994,
-      "sample_seconds": 0.4806880000032834,
-      "privacy_pass": true,
-      "augmented": {
-        "roc_auc": 0.5961106740793641,
-        "pr_auc": 0.12494391657782575,
-        "recall_at_top10": 0.16813048933500627
-      }
-    },
     "gaussian_copula": {
-      "score": 0.47662389897097374,
+      "status": "succeeded",
+      "score": 0.4776017488655492,
       "marginal": 0.8418751803751804,
-      "pairwise": 0.9380452779474612,
+      "pairwise": 0.9419566775257631,
       "detection_auc": 0.9990525555555555,
       "utility_ratio": 0.12468024867236448,
       "tstr": {
@@ -228,8 +115,8 @@
         "readmit_30d": 0.996063492063492
       },
       "target_collapsed": false,
-      "fit_seconds": 6.724873958002718,
-      "sample_seconds": 0.8388154159983969,
+      "fit_seconds": 5.934045999994851,
+      "sample_seconds": 0.7962187079974683,
       "privacy_pass": true,
       "augmented": {
         "roc_auc": 0.6331696745888633,
@@ -237,10 +124,70 @@
         "recall_at_top10": 0.2258469259723965
       }
     },
+    "ctgan": {
+      "status": "succeeded",
+      "score": 0.654141767409863,
+      "marginal": 0.9161046176046175,
+      "pairwise": 0.9569746493005342,
+      "detection_auc": 0.9046477407407406,
+      "utility_ratio": 0.5527832842157813,
+      "tstr": {
+        "roc_auc": 0.5751974175986966,
+        "pr_auc": 0.11905863586057723,
+        "recall_at_top10": 0.15683814303638646
+      },
+      "trtr": {
+        "roc_auc": 0.63603417423408,
+        "pr_auc": 0.15657641392002142,
+        "recall_at_top10": 0.21706398996235884
+      },
+      "privacy": {
+        "dcr_median_synthetic": 2.73627769947052,
+        "dcr_median_holdout": 2.3926048278808594,
+        "dcr_ratio": 1.143639629739464,
+        "exact_match_synthetic": 0.0,
+        "exact_match_holdout": 0.0,
+        "too_close_rate": 0.0112
+      },
+      "per_column": {
+        "time_in_hospital": 0.9277301587301587,
+        "num_lab_procedures": 0.8865714285714286,
+        "num_procedures": 0.9362539682539682,
+        "num_medications": 0.8956507936507936,
+        "number_outpatient": 0.9081269841269841,
+        "number_emergency": 0.8586984126984127,
+        "number_inpatient": 0.9652539682539683,
+        "number_diagnoses": 0.960031746031746,
+        "race": 0.8493809523809523,
+        "gender": 0.9663174603174604,
+        "age": 0.8827142857142857,
+        "admission_type": 0.9624444444444444,
+        "discharge_group": 0.9436984126984127,
+        "admission_source": 0.9265238095238095,
+        "payer_code": 0.8284761904761905,
+        "medical_specialty": 0.9433650793650794,
+        "primary_dx_group": 0.857984126984127,
+        "a1c_result": 0.8742539682539682,
+        "insulin": 0.9030793650793651,
+        "med_change": 0.948952380952381,
+        "diabetes_med": 0.9681587301587301,
+        "readmit_30d": 0.9606349206349206
+      },
+      "target_collapsed": false,
+      "fit_seconds": 256.0573700419991,
+      "sample_seconds": 0.5181349999984377,
+      "privacy_pass": true,
+      "augmented": {
+        "roc_auc": 0.5948526038840948,
+        "pr_auc": 0.12030097471571642,
+        "recall_at_top10": 0.15683814303638646
+      }
+    },
     "tvae": {
-      "score": 0.4452627516839761,
+      "status": "succeeded",
+      "score": 0.4449818887122456,
       "marginal": 0.8368311688311689,
-      "pairwise": 0.9338416527195506,
+      "pairwise": 0.9327182008326285,
       "detection_auc": 0.9948109074074075,
       "utility_ratio": 0.0,
       "tstr": {
@@ -286,19 +233,69 @@
         "readmit_30d": 0.9114444444444444
       },
       "target_collapsed": true,
-      "fit_seconds": 74.43958154199936,
-      "sample_seconds": 0.3399347919985303,
+      "fit_seconds": 69.17673604200536,
+      "sample_seconds": 0.32536545900075,
       "privacy_pass": false,
       "augmented": null
-    }
-  },
-  "config": {
-    "max_rows": 30000,
-    "seed": 7,
-    "epochs": {
-      "ctgan": 150,
-      "tvae": 150,
-      "diffusion": 600
+    },
+    "diffusion": {
+      "status": "succeeded",
+      "score": 0.7161201883537982,
+      "marginal": 0.9191060606060607,
+      "pairwise": 0.8947426898920215,
+      "detection_auc": 0.8183414814814816,
+      "utility_ratio": 0.6873149658800733,
+      "tstr": {
+        "roc_auc": 0.5934983238222207,
+        "pr_auc": 0.12991063380439025,
+        "recall_at_top10": 0.178168130489335
+      },
+      "trtr": {
+        "roc_auc": 0.63603417423408,
+        "pr_auc": 0.15657641392002142,
+        "recall_at_top10": 0.21706398996235884
+      },
+      "privacy": {
+        "dcr_median_synthetic": 2.697051525115967,
+        "dcr_median_holdout": 2.3926048278808594,
+        "dcr_ratio": 1.1272448729047986,
+        "exact_match_synthetic": 0.0,
+        "exact_match_holdout": 0.0,
+        "too_close_rate": 0.0248
+      },
+      "per_column": {
+        "time_in_hospital": 0.8678253968253968,
+        "num_lab_procedures": 0.897904761904762,
+        "num_procedures": 0.8673968253968254,
+        "num_medications": 0.8913333333333334,
+        "number_outpatient": 0.8798571428571428,
+        "number_emergency": 0.8918888888888888,
+        "number_inpatient": 0.9051269841269842,
+        "number_diagnoses": 0.885888888888889,
+        "race": 0.9106349206349206,
+        "gender": 0.9765079365079365,
+        "age": 0.907952380952381,
+        "admission_type": 0.8989365079365079,
+        "discharge_group": 0.9439047619047619,
+        "admission_source": 0.9855555555555555,
+        "payer_code": 0.9001428571428571,
+        "medical_specialty": 0.8766507936507937,
+        "primary_dx_group": 0.9080634920634921,
+        "a1c_result": 0.955984126984127,
+        "insulin": 0.9411269841269841,
+        "med_change": 0.9327619047619048,
+        "diabetes_med": 0.9965396825396825,
+        "readmit_30d": 0.9983492063492063
+      },
+      "target_collapsed": false,
+      "fit_seconds": 173.75076579199958,
+      "sample_seconds": 30.278704833996017,
+      "privacy_pass": true,
+      "augmented": {
+        "roc_auc": 0.6220025999607512,
+        "pr_auc": 0.13611648449881225,
+        "recall_at_top10": 0.1794228356336261
+      }
     }
   }
 }

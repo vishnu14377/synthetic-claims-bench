@@ -1,21 +1,29 @@
 # synthetic-claims-bench
 
-Benchmarks four ways to generate **synthetic healthcare encounter data**: Gaussian Copula, CTGAN, TVAE, and a
-conditional **TabDDPM-style diffusion model** implemented here in PyTorch. Each is scored on the three questions a
-data owner asks before releasing synthetic data:
+[![ci](https://github.com/vishnu14377/synthetic-claims-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/vishnu14377/synthetic-claims-bench/actions/workflows/ci.yml)
+![python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
+![types](https://img.shields.io/badge/types-mypy%20strict-informational)
+![coverage](https://img.shields.io/badge/coverage-%E2%89%A580%25%20enforced-success)
 
-1. **Fidelity.** Does it look like the real data? Checked per column, for every column pair, and with a classifier
-   that tries to tell real from synthetic.
-2. **Utility.** Does a model trained on it work on real patients? Train on synthetic, test on real (TSTR).
-3. **Privacy.** Did the generator copy training records? Distance to closest record, used as a hard gate.
+A production-style pipeline for **synthetic healthcare claims data**. It trains four generators (Gaussian
+Copula, CTGAN, TVAE, and a conditional **TabDDPM-style diffusion model** implemented here in PyTorch),
+scores each on fidelity, downstream utility, and privacy, and serves the chosen model from a container
+that runs on Amazon SageMaker endpoints.
 
-The task is the standard payer-analytics question: **will this patient be readmitted within 30 days?** It uses the
-public [UCI Diabetes 130-US Hospitals](https://archive.ics.uci.edu/dataset/296) data (~100K inpatient
-encounters, 1999–2008), reshaped into a claims-style table with payer (Medicare/Medicaid/commercial), diagnosis group,
-utilization counts, and medications.
+The data is the public [UCI Diabetes 130-US Hospitals](https://archive.ics.uci.edu/dataset/296) set (~100K
+inpatient encounters, 1999–2008). It is reshaped into a claims-style table: payer (Medicare, Medicaid,
+commercial), diagnosis group, utilization counts, and medications. The prediction target is the standard payer
+question: **will this patient be readmitted within 30 days?**
 
-Everything runs locally, or on **Amazon SageMaker** with Managed Spot training and Bayesian hyperparameter tuning
-([`sagemaker/`](sagemaker)).
+Every model is judged on the three questions a data owner asks before releasing synthetic data:
+
+1. **Fidelity.** Does it look like the real data? Checked per column, for every column pair, and with a
+   classifier that tries to tell real rows from synthetic ones.
+2. **Utility.** Does a model trained on it work on real patients? Train on synthetic, test on real (TSTR),
+   measured as the share of the real model's lift over chance that survives.
+3. **Privacy.** Did the generator copy training records? Distance to closest record versus unseen real
+   patients, used as a hard **gate** rather than averaged into the score
+   ([ADR 0001](docs/adr/0001-privacy-as-gate.md)).
 
 ## Results
 
@@ -25,11 +33,11 @@ Train rows: 21,000 · holdout rows: 9,000 · 30-day readmission rate: 8.8%
 
 | Model | Score | Marginals | Pairwise | Detection AUC ↓ | TSTR AUC | Utility kept | DCR ratio | Privacy | Fit (s) |
 |---|---|---|---|---|---|---|---|---|---|
-| copy of train (sanity check) | 0.990 | 0.993 | 0.992 | 0.502 | 0.633 | 0.98 | 0.00 | **FAIL** | 0 |
-| diffusion | 0.729 | 0.920 | 0.897 | 0.814 | 0.599 | 0.73 | 1.13 | pass | 208 |
-| ctgan | 0.668 | 0.921 | 0.964 | 0.892 | 0.578 | 0.57 | 1.13 | pass | 299 |
-| gaussian_copula | 0.477 | 0.842 | 0.938 | 0.999 | 0.517 | 0.12 | 1.58 | pass | 7 |
-| tvae | 0.445 | 0.837 | 0.934 | 0.995 | 0.500 (target collapsed) | 0.00 | 0.76 | **FAIL** | 74 |
+| copy of train (sanity check) | 0.990 | 0.993 | 0.991 | 0.502 | 0.633 | 0.98 | 0.00 | **FAIL** | 0 |
+| gaussian_copula | 0.478 | 0.842 | 0.942 | 0.999 | 0.517 | 0.12 | 1.58 | pass | 6 |
+| ctgan | 0.654 | 0.916 | 0.957 | 0.905 | 0.575 | 0.55 | 1.14 | pass | 256 |
+| tvae | 0.445 | 0.837 | 0.933 | 0.995 | 0.500 (target collapsed) | 0.00 | 0.76 | **FAIL** | 69 |
+| diffusion | 0.716 | 0.919 | 0.895 | 0.818 | 0.593 | 0.69 | 1.13 | pass | 174 |
 
 Real-data ceiling (TRTR): ROC AUC 0.636, PR AUC 0.157, recall@top10% 0.217
 
@@ -38,94 +46,131 @@ Minority augmentation (real train + conditionally generated readmissions):
 | Model | ROC AUC | PR AUC | Recall @ top 10% |
 |---|---|---|---|
 | real only | 0.636 | 0.157 | 0.217 |
-| + diffusion | 0.619 | 0.137 | 0.192 |
-| + ctgan | 0.596 | 0.125 | 0.168 |
 | + gaussian_copula | 0.633 | 0.152 | 0.226 |
+| + ctgan | 0.595 | 0.120 | 0.157 |
 | + tvae | n/a (no positive rows generated) | | |
+| + diffusion | 0.622 | 0.136 | 0.179 |
 
 Setup: 30,000 patients sampled from the cleaned table (one row per patient), 70/30 stratified split, seed 7.
 CTGAN and TVAE ran 150 epochs; diffusion ran 600 epochs (~12K optimizer steps). Trained on an Apple-silicon laptop.
-"Utility kept" is the share of the real-data model's lift over chance (AUC 0.5) that training on synthetic
-data retains. Full metrics are in [`results/metrics.json`](results/metrics.json).
+"Utility kept" is the share of the real-data model's lift over chance (AUC 0.5) that training on synthetic data
+retains ([ADR 0002](docs/adr/0002-utility-lift-over-chance.md)). Run `20261209T040544Z-60f037` from commit
+`48b1ce1`; its [manifest](results/manifest.json) records the config and data fingerprints and
+package versions, and [`configs/benchmark.yaml`](configs/benchmark.yaml) reproduces it.
 
 ### What the numbers say
 
-- **Diffusion ranks first** once it gets a fair training budget. It keeps 73% of the real model's predictive
-  lift and passes the privacy gate. At 100 epochs (~2K steps) it ranked last; diffusion models are hungrier
-  for training steps than GANs.
-- **CTGAN preserves column relationships best** (pairwise 0.96) but keeps less of the predictive signal (57%).
-- **Gaussian Copula trains about 40x faster than CTGAN** but keeps almost none of the readmission signal (12%). It is fine for
-  test fixtures and not for modeling.
-- **TVAE collapsed the 9% minority class.** It generated zero readmissions, *and* its rows sit closer to
-  training records than real unseen patients do (DCR ratio 0.76), so it fails the privacy gate. Without the
-  gate and the collapse check, its respectable marginals (0.84) would have hidden both problems.
-- **No generator is indistinguishable yet.** The best detection AUC is 0.81, so a classifier can still tell
-  synthetic rows apart. That is the main target for SageMaker HPO.
-- **Augmentation did not help here.** Adding synthetic readmissions to real training data slightly lowered ROC
-  AUC for every model. Gradient boosting already copes with 9% prevalence, and imperfect synthetic positives
-  add noise. Augmentation is not a free win; it has to be measured per task, which is why it is a separate table.
+- **Diffusion ranks first** once it gets a fair training budget. It keeps 69% of the real
+  model's predictive lift and passes the privacy gate. Across three runs with the same seed it kept 69–73%:
+  GPU training on Apple silicon is not bit-for-bit deterministic, so the range is the honest number. In an
+  earlier run at 100 epochs (~2K steps) it ranked last; diffusion models need more optimizer steps than GANs.
+- **CTGAN preserves column relationships best** (pairwise 0.957) but keeps less of the predictive
+  signal (55%).
+- **Gaussian Copula trains about 43x faster than CTGAN** but keeps almost
+  none of the readmission signal (12%). It suits test fixtures, not modeling.
+- **TVAE collapsed the 9% minority class.** It generated zero readmissions, *and* its rows sit closer to training
+  records than unseen real patients do (DCR ratio 0.76), so it fails the privacy gate.
+  Its marginals (0.84) look respectable; without the gate and the collapse check, both problems
+  would have stayed hidden.
+- **No generator is indistinguishable yet.** The best detection AUC is 0.82, so a classifier can
+  still tell synthetic rows apart. That is the main target for SageMaker HPO.
+- **Augmentation did not help here.** Adding synthetic readmissions to real training data raised ROC AUC for
+  no model. Gradient boosting already copes with 9%
+  prevalence, and imperfect synthetic positives add noise. Augmentation has to be measured per task, which is why
+  it has its own table.
 
+## Architecture
 
-## How it works
-
+```mermaid
+flowchart LR
+    CFG[YAML config] --> RUN[pipeline runner]
+    SRC[UCI · CSV · S3] --> PREP[prepare + data contract] --> SPLIT[train / holdout]
+    SPLIT --> RUN
+    RUN --> GEN[generator registry<br/>copula · CTGAN · TVAE · diffusion]
+    GEN --> EVAL[fidelity · utility · privacy gate]
+    RUN --> TRACK[run tracking<br/>manifest · metrics · artifacts]
+    TRACK --> SVC[FastAPI service<br/>SageMaker /ping · /invocations]
 ```
-UCI encounters ──► prepare (1 row/patient, ICD-9 → chapters, payer, target)
-                      │
-                      ├──► train split ──► generator.fit ──► sample N rows ──┐
-                      │                     (copula/CTGAN/TVAE/diffusion)     │
-                      └──► holdout split (never seen by a generator) ◄────────┤
-                                                                              ▼
-                       fidelity: 1-KS/1-TVD · pairwise association · detection AUC
-                       utility:  TSTR vs TRTR (ROC AUC, PR AUC, recall@top-10%)
-                       privacy:  DCR vs holdout baseline → pass/fail gate
-                       augment:  real + conditionally generated readmissions
-```
 
-| Path | What it is |
-|---|---|
-| [`src/synthbench/data.py`](src/synthbench/data.py) | Download, clean, ICD-9 grouping, stratified split |
-| [`src/synthbench/generators/`](src/synthbench/generators) | Common `Generator` interface; SDV wrappers; [diffusion model](src/synthbench/generators/diffusion.py) |
-| [`src/synthbench/evaluation/`](src/synthbench/evaluation) | Fidelity, utility, privacy metrics and the composite score |
-| [`sagemaker/train.py`](sagemaker/train.py) | SageMaker training entry point; prints metrics for CloudWatch and HPO |
-| [`sagemaker/launch.py`](sagemaker/launch.py) | Launch a training job or Bayesian HPO (Spot, early stopping, tags) |
-| [`docs/tradeoffs.md`](docs/tradeoffs.md) | Model selection, sampling strategy, evaluation, and cost tradeoffs |
-| [`docs/ai-assisted-development.md`](docs/ai-assisted-development.md) | How AI-generated code in this repo was reviewed, and what review caught |
+| Layer | Path | What it does |
+|---|---|---|
+| Config | [`config.py`](src/synthbench/config.py), [`configs/`](configs) | One validated YAML file describes a run; unknown keys are errors; the resolved config is fingerprinted |
+| Data | [`data/`](src/synthbench/data) | Sources (UCI, file, `s3://`), preparation, schema, and a **data contract** checked at ingest, generator input, generator output, and training channels |
+| Generators | [`generators/`](src/synthbench/generators) | One interface (`fit`, `sample`, `sample_conditional`, `save`, `load`), typed hyperparameters per model, a registry, batched sampling, versioned artifacts |
+| Evaluation | [`evaluation/`](src/synthbench/evaluation) | Fidelity, utility, and privacy metrics with bounded cost on large tables |
+| Pipeline | [`pipeline/`](src/synthbench/pipeline) | Runs each model in isolation (one failure doesn't stop the run), flushes results after every model |
+| Tracking | [`tracking/`](src/synthbench/tracking) | Run manifest (git commit, config + data fingerprints, package versions), metrics, artifacts; local or MLflow |
+| Serving | [`serving/`](src/synthbench/serving), [`docker/`](docker) | FastAPI app implementing the SageMaker hosting contract; non-root container, JSON logs, request limits |
+| AWS | [`aws/`](src/synthbench/aws) | Training, Bayesian HPO, Model Registry, and endpoint specs, testable without credentials; thin SDK layer |
 
-## Run it
+More detail: [architecture](docs/architecture.md) · [modeling and cost tradeoffs](docs/tradeoffs.md) ·
+[decision records](docs/adr) · [how AI-generated code was reviewed](docs/ai-assisted-development.md)
+
+## Quick start
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-synthbench run --max-rows 30000 \
-  --params '{"ctgan":{"epochs":150},"tvae":{"epochs":150},"diffusion":{"epochs":600}}'
-python -m synthbench.plots results
-pytest
+make install            # editable install + dev tools + pre-commit hooks
+make smoke              # ~1 minute end-to-end run on a 3K-row sample
+make benchmark          # the full run behind the results above
+make check              # ruff, mypy --strict, pytest with coverage gate
 ```
 
-The first run downloads the UCI archive (~3 MB) into `data/`.
+The first run downloads the UCI archive (~3 MB) into `data/`. Each run writes a self-contained directory:
 
-### On SageMaker
+```
+runs/<run_id>/
+  manifest.json        git commit, config + data fingerprints, package versions
+  config.json          fully resolved config
+  metrics.json         all results;  report.md: the tables above
+  generators/<name>/   saved models, loadable with synthbench.generators.load()
+  samples/<name>.csv   synthetic rows for inspection
+```
+
+### Generate and serve
 
 ```bash
-pip install -e ".[sagemaker]"
-python sagemaker/launch.py prepare --bucket <bucket>                     # writes + uploads train/holdout
-python sagemaker/launch.py train --model diffusion --bucket <bucket> --role <execution-role-arn>
-python sagemaker/launch.py tune  --model ctgan --bucket <bucket> --role <execution-role-arn> --max-jobs 20 --parallel 4
-python sagemaker/launch.py tune  --model ctgan --bucket <bucket> --dry-run  # inspect the config, no AWS calls
+synthbench generate --model-dir runs/<id>/generators/diffusion --rows 5000 --label 1 --out readmissions.csv
+
+make docker-build
+make docker-run MODEL=runs/<id>/generators/diffusion
+curl -s localhost:8080/ping
+curl -s localhost:8080/invocations -H 'content-type: application/json' -d '{"n_rows": 100, "label": "1"}'
 ```
 
-The HPO objective is the composite `synth_score` (maximize). Privacy is emitted as a separate `privacy_pass`
-metric and should be checked on the best job before using its data. The search spaces live in
-`tuning_ranges()`.
+### On Amazon SageMaker
+
+```bash
+pip install -e ".[aws]"
+synthbench sagemaker prepare --bucket <bucket> --role <role-arn>                     # split + upload to S3
+synthbench sagemaker tune --model diffusion --bucket <bucket> --role <role-arn> --max-jobs 20 --parallel 4
+synthbench sagemaker register --model diffusion --bucket <bucket> --role <role-arn> \
+    --model-data s3://<bucket>/.../model.tar.gz --image-uri <ecr-image> --deploy --mode serverless
+```
+
+Add `--dry-run` to any of these to print the full job specification without calling AWS. Training uses
+Managed Spot by default. Tuning is Bayesian with early stopping, and its objective is the composite
+`synth_score`. Models register as `PendingManualApproval` with their metrics attached, so a reviewer
+checks `privacy_pass` before anything is deployed. Serverless is the default endpoint mode;
+real-time endpoints get 20% data capture.
+
+## Engineering standards
+
+- `mypy --strict` across the package. Pydantic models validate configs, hyperparameters, and API requests.
+- ruff with security (bandit), pylint, and simplification rule sets; formatting enforced in CI.
+- Unit and integration tests cover the data contract, every metric (each with a negative test), generator
+  save/load round trips, the pipeline's failure isolation, the HTTP service, the CLI, and the SageMaker
+  entry point. CI fails below 80% branch coverage.
+- CI runs on Python 3.11 and 3.12 and builds the serving image on every push.
 
 ## Limitations
 
-- The diffusion model treats one-hot categoricals with Gaussian noise, not TabDDPM's multinomial diffusion. See
-  [tradeoffs](docs/tradeoffs.md#2-how-the-diffusion-model-here-differs-from-tabddpm).
+- The diffusion model diffuses one-hot categoricals with Gaussian noise rather than TabDDPM's multinomial
+  diffusion ([ADR 0003](docs/adr/0003-own-diffusion-implementation.md)).
 - DCR is a heuristic privacy check, not a formal guarantee. Data leaving an organization should also get a
   membership-inference test or differentially private training.
-- Local results use CPU/Apple-silicon training on a 30K-patient sample with fixed seeds. Absolute numbers will move
-  with more epochs and tuning; the evaluation harness is the reusable part.
+- The published numbers come from a laptop run on a 30K-patient sample with fixed seeds. The SageMaker path
+  is specified and tested in dry-run mode; tuning on GPUs should move the absolute numbers. The evaluation
+  harness and the ranking method are the reusable parts.
 
 ## License
 
