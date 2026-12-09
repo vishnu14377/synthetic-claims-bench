@@ -52,7 +52,7 @@ sequenceDiagram
     Dev->>HPO: synthbench sagemaker tune --model diffusion
     HPO->>Train: Bayesian trials, early stopping
     Train->>Train: fit → save generator → evaluate
-    Train-->>HPO: synth_score=…; privacy_pass=… (CloudWatch)
+    Train-->>HPO: synth_score and privacy_pass metrics via CloudWatch
     Train->>S3: model.tar.gz (generator/ + metrics.json)
     Dev->>Reg: synthbench sagemaker register (PendingManualApproval)
     Note over Reg: reviewer checks privacy_pass and utility before approving
