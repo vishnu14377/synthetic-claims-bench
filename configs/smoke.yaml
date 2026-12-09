@@ -1,0 +1,10 @@
+# Fast end-to-end check (~1 minute): tiny sample, few epochs. Used in CI-style local verification.
+seed: 7
+data: {source: uci, max_rows: 3000}
+models:
+  - name: gaussian_copula
+  - name: ctgan
+    params: {epochs: 3}
+  - name: diffusion
+    params: {epochs: 3, timesteps: 50, hidden_dim: 128, n_layers: 2}
+tracking: {output_dir: runs/smoke, sample_rows_to_save: 200}

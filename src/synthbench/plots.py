@@ -1,15 +1,14 @@
-"""Render the README figure from results/metrics.json: `python -m synthbench.plots results`."""
+"""Render the README figure from a run directory's metrics.json (`synthbench plot <run_dir>`)."""
 
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt
 
 METRICS = [
     ("marginal", "Marginals"),
@@ -22,7 +21,9 @@ COLORS = ["#4C6EF5", "#12B886", "#F59F00", "#E64980"]
 
 def render(results_dir: Path) -> Path:
     data = json.loads((results_dir / "metrics.json").read_text())
-    models = {k: v for k, v in data["models"].items() if k != "copy_of_train"}
+    models = {
+        k: v for k, v in data["models"].items() if k != "copy_of_train" and v.get("status", "succeeded") == "succeeded"
+    }
     order = sorted(models, key=lambda m: models[m]["score"], reverse=True)
 
     fig, ax = plt.subplots(figsize=(9, 4.2), dpi=150)
@@ -46,7 +47,3 @@ def render(results_dir: Path) -> Path:
     out = results_dir / "scores.png"
     fig.savefig(out)
     return out
-
-
-if __name__ == "__main__":
-    print(render(Path(sys.argv[1] if len(sys.argv) > 1 else "results")))

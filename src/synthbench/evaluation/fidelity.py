@@ -16,7 +16,7 @@ from scipy.stats import ks_2samp
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import cross_val_score
 
-from synthbench.data import Schema
+from synthbench.data.schema import Schema
 
 
 def marginal_scores(real: pd.DataFrame, synth: pd.DataFrame, schema: Schema) -> dict[str, float]:
@@ -72,29 +72,30 @@ def pairwise_score(real: pd.DataFrame, synth: pd.DataFrame, schema: Schema) -> f
     return 1.0 - float(np.mean(gaps))
 
 
-def to_model_frame(frame: pd.DataFrame, schema: Schema, categories: dict[str, list[str]]) -> pd.DataFrame:
+def to_model_frame(
+    frame: pd.DataFrame, schema: Schema, categories: dict[str, list[str]], drop: tuple[str, ...] = ()
+) -> pd.DataFrame:
     """Numeric columns as-is, categoricals as pandas Categorical with a fixed vocabulary."""
-    out = frame[schema.columns].copy()
+    cols = [c for c in schema.columns if c not in drop]
+    out = frame[cols].copy()
     for col in schema.categorical:
-        out[col] = pd.Categorical(out[col].astype(str), categories=categories[col])
+        if col in cols:
+            out[col] = pd.Categorical(out[col].astype(str), categories=categories[col])
     return out
 
 
 def vocabulary(*frames: pd.DataFrame, schema: Schema) -> dict[str, list[str]]:
-    return {
-        col: sorted(set().union(*(f[col].astype(str).unique() for f in frames)))
-        for col in schema.categorical
-    }
+    return {col: sorted(set().union(*(f[col].astype(str).unique() for f in frames))) for col in schema.categorical}
 
 
-def detection_auc(real: pd.DataFrame, synth: pd.DataFrame, schema: Schema, seed: int = 7, max_rows: int = 10_000) -> float:
+def detection_auc(
+    real: pd.DataFrame, synth: pd.DataFrame, schema: Schema, *, seed: int = 7, max_rows: int = 10_000, folds: int = 3
+) -> float:
     """Cross-validated ROC AUC of a real-vs-synthetic classifier. 0.5 is ideal; 1.0 = trivially detectable."""
     n = min(len(real), len(synth), max_rows)
     vocab = vocabulary(real, synth, schema=schema)
-    both = pd.concat(
-        [real.sample(n, random_state=seed), synth.sample(n, random_state=seed)], ignore_index=True
-    )
+    both = pd.concat([real.sample(n, random_state=seed), synth.sample(n, random_state=seed)], ignore_index=True)
     x = to_model_frame(both, schema, vocab)
     y = np.r_[np.zeros(n), np.ones(n)]
     clf = HistGradientBoostingClassifier(categorical_features="from_dtype", max_iter=200, random_state=seed)
-    return float(cross_val_score(clf, x, y, cv=3, scoring="roc_auc").mean())
+    return float(cross_val_score(clf, x, y, cv=folds, scoring="roc_auc").mean())

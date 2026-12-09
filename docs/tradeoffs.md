@@ -74,13 +74,17 @@ a provable privacy budget.
 - **HPO.** Bayesian search, 20 jobs and 4 in parallel by default. Higher parallelism finishes sooner but
   learns less between rounds. `early_stopping_type="Auto"` stops trials whose intermediate objective
   trails the best ones.
-- **Guardrails.** `max_run` caps runaway jobs. Hyperparameters are validated per model family in `train.py`,
-  so a typo in a tuning range fails the first job instead of silently tuning nothing.
+- **Guardrails.** `max_run` caps runaway jobs. Every generator declares its hyperparameters as a Pydantic model that rejects
+  unknown keys and out-of-range values, so a typo in a tuning range fails the first job (or the local
+  `--dry-run`) instead of silently tuning nothing.
+- **Promotion.** Trained models register in the SageMaker Model Registry as `PendingManualApproval`
+  with their evaluation metrics attached; nothing reaches an endpoint without a sign-off. Real-time
+  endpoints capture 20% of requests to S3 for audit.
 - **Observability.** Metrics are printed as `name=value;` and parsed by `metric_definitions` into CloudWatch.
   Jobs are tagged `project` and `model` for Cost Explorer.
 - **SDK version.** The launcher uses the SageMaker Python SDK v2 Estimator/Tuner API, which AWS has put on a
-  deprecation path in favor of v3. The training script itself is SDK-independent, so moving to v3 means
-  rewriting only `launch.py`.
+  deprecation path in favor of v3. Job specs are built as plain dicts in `aws/jobs.py` and only handed to the SDK
+  in `aws/submit.py`, so moving to v3 means rewriting that one module.
 
 ## 6. Data choices
 

@@ -18,7 +18,8 @@ import numpy as np
 import pandas as pd
 from sklearn.neighbors import NearestNeighbors
 
-from synthbench.data import Schema
+from synthbench.config import PrivacyGateConfig
+from synthbench.data.schema import Schema
 from synthbench.encoding import TabularEncoder
 
 EXACT_TOL = 1e-6
@@ -39,7 +40,8 @@ class PrivacyReport:
 
 def _nearest(index: NearestNeighbors, encoder: TabularEncoder, frame: pd.DataFrame) -> np.ndarray:
     dist, _ = index.kneighbors(encoder.transform(frame), n_neighbors=1)
-    return dist[:, 0]
+    nearest: np.ndarray = np.asarray(dist[:, 0], dtype=float)
+    return nearest
 
 
 def dcr_report(
@@ -47,6 +49,7 @@ def dcr_report(
     holdout: pd.DataFrame,
     synth: pd.DataFrame,
     schema: Schema,
+    *,
     seed: int = 7,
     max_rows: int = 5_000,
 ) -> PrivacyReport:
@@ -63,5 +66,13 @@ def dcr_report(
         dcr_ratio=med_syn / med_hold if med_hold > 0 else float("inf"),
         exact_match_synthetic=float((d_syn < EXACT_TOL).mean()),
         exact_match_holdout=float((d_hold < EXACT_TOL).mean()),
-        too_close_rate=float((d_syn < threshold).mean()) if threshold > EXACT_TOL else float((d_syn < EXACT_TOL).mean()),
+        too_close_rate=float((d_syn < threshold).mean())
+        if threshold > EXACT_TOL
+        else float((d_syn < EXACT_TOL).mean()),
     )
+
+
+def passes_gate(report: PrivacyReport, gate: PrivacyGateConfig) -> bool:
+    """Synthetic rows must be no closer to training records than unseen real rows are."""
+    allowed_exact = gate.max_exact_match_multiplier * report.exact_match_holdout + gate.exact_match_slack
+    return report.dcr_ratio >= gate.min_dcr_ratio and report.exact_match_synthetic <= allowed_exact

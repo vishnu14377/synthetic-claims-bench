@@ -15,10 +15,11 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import average_precision_score, roc_auc_score
 
-from synthbench.data import Schema
+from synthbench.data.schema import POSITIVE_LABEL, Schema
 from synthbench.evaluation.fidelity import to_model_frame, vocabulary
+from synthbench.exceptions import TargetCollapsedError
 
-POSITIVE = "1"
+POSITIVE = POSITIVE_LABEL
 OUTREACH_FRACTION = 0.10  # care-management teams can typically call the top ~10% of risk scores
 
 
@@ -37,10 +38,6 @@ class TaskScores:
         return cls(roc_auc=0.5, pr_auc=prevalence, recall_at_top10=OUTREACH_FRACTION)
 
 
-class TargetCollapsedError(ValueError):
-    """The training table contains only one target class."""
-
-
 def recall_at_top(y_true: np.ndarray, scores: np.ndarray, fraction: float = OUTREACH_FRACTION) -> float:
     """Share of all positives captured if we act on the top `fraction` of scores."""
     k = max(1, int(len(scores) * fraction))
@@ -50,16 +47,15 @@ def recall_at_top(y_true: np.ndarray, scores: np.ndarray, fraction: float = OUTR
 
 
 def train_and_score(train: pd.DataFrame, test: pd.DataFrame, schema: Schema, seed: int = 7) -> TaskScores:
-    features = Schema(numeric=schema.numeric, categorical=tuple(c for c in schema.categorical if c != schema.target))
-    vocab = vocabulary(train, test, schema=features)
+    vocab = vocabulary(train, test, schema=schema)
     y_train = (train[schema.target].astype(str) == POSITIVE).astype(int).to_numpy()
     y_test = (test[schema.target].astype(str) == POSITIVE).astype(int).to_numpy()
     if y_train.min() == y_train.max():
         raise TargetCollapsedError("training data has a single class; generator collapsed the target")
     clf = HistGradientBoostingClassifier(
         categorical_features="from_dtype", max_iter=300, learning_rate=0.05, random_state=seed
-    ).fit(to_model_frame(train, features, vocab), y_train)
-    proba = clf.predict_proba(to_model_frame(test, features, vocab))[:, 1]
+    ).fit(to_model_frame(train, schema, vocab, drop=(schema.target,)), y_train)
+    proba = clf.predict_proba(to_model_frame(test, schema, vocab, drop=(schema.target,)))[:, 1]
     return TaskScores(
         roc_auc=float(roc_auc_score(y_test, proba)),
         pr_auc=float(average_precision_score(y_test, proba)),
@@ -69,3 +65,6 @@ def train_and_score(train: pd.DataFrame, test: pd.DataFrame, schema: Schema, see
 
 def augment_minority(real_train: pd.DataFrame, synthetic_positives: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([real_train, synthetic_positives], ignore_index=True)
+
+
+__all__ = ["POSITIVE", "TargetCollapsedError", "TaskScores", "augment_minority", "recall_at_top", "train_and_score"]

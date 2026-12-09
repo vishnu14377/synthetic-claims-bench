@@ -15,8 +15,12 @@ those checks were and what they caught.
    be trivially detectable. Shuffling a correlated column must lower the pairwise score.
 4. **Sanity rows in the results.** The benchmark always includes `copy_of_train`, which must score near-perfect
    fidelity and **fail** privacy. If it ever passes, the metrics are broken.
-5. **Lint and CI.** ruff (including the bandit `S` rules) and pytest run on every push, plus a dry run of the
-   SageMaker tuning configuration.
+5. **Gates in CI.** ruff (including the bandit `S` security rules), `ruff format`, `mypy --strict`, and pytest
+   with an 80% branch-coverage floor run on every push on Python 3.11 and 3.12. The serving image is
+   built, and the SageMaker job specs are generated in dry-run mode.
+6. **Exercise the real path end to end.** Unit tests mock nothing that matters. Integration tests save a
+   generator, load it back, and serve it over HTTP, because persistence bugs hide until something reloads
+   an artifact.
 
 ## What review caught
 
@@ -38,11 +42,19 @@ those checks were and what they caught.
   utility plus a `target_collapsed` flag), and results are written after every model.
 - **CTGAN batch-size constraint.** CTGAN requires `batch_size` to be a multiple of `pac` (10). The HPO search
   space uses only valid values rather than letting trials fail at runtime.
+- **A persistence bug only a reload exposes.** Saving SDV models worked, but `CTGANSynthesizer.load` no longer
+  exists in SDV 2.x; loading moved to `sdv.utils.load_synthesizer`. Unit tests that only saved would have
+  passed. The serving integration test loads the artifact into the HTTP service, and it failed on the first
+  run. Loading now uses the module-level function and checks the loaded type.
+- **Test isolation.** A test that registered a deliberately failing generator leaked it into the global
+  registry, which broke an unrelated test depending on run order. The registration is now scoped to the
+  test with `monkeypatch`.
 - **SageMaker image availability.** I confirmed the `pytorch-training:2.3-gpu-py311` image resolves for the
   pinned `framework_version`/`py_version` before writing the launcher.
 
 ## What I would not delegate
 
 Metric definitions, the privacy gate threshold, and the train/holdout protocol (one row per patient, holdout
-never shown to a generator) are design decisions. I wrote and reviewed them by hand, because a subtle error
-there produces convincing but wrong results that no unit test catches.
+never shown to a generator) are design decisions, not code-generation tasks. They get line-by-line review, a
+written rationale ([ADRs](adr/)), and a negative test each, because a subtle error there produces convincing
+but wrong results.

@@ -4,23 +4,70 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  test:
+  quality:
+    name: lint + types
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+      - run: ruff check src tests sagemaker
+      - run: ruff format --check src tests sagemaker
+      - run: mypy src
+
+  test:
+    name: tests (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
       - name: Install (CPU-only torch keeps the job small)
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,sagemaker]"
-      - name: Lint
-        run: ruff check src sagemaker tests
-      - name: Test
-        run: pytest -p no:warnings
-      - name: SageMaker config dry run
-        run: python sagemaker/launch.py tune --model ctgan --bucket ci-bucket --dry-run > /dev/null
+          pip install -e ".[dev,aws]"
+      - name: Unit + integration tests with coverage gate
+        run: pytest --cov --cov-report=term-missing --cov-report=xml
+      - name: SageMaker specs (dry run, no AWS calls)
+        run: |
+          ROLE=arn:aws:iam::123456789012:role/SageMakerExecutionRole
+          synthbench sagemaker tune --model diffusion --bucket ci-bucket --role $ROLE --dry-run > /dev/null
+          synthbench validate-config configs/benchmark.yaml
+
+  docker:
+    name: serving image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          tags: synthbench-serve:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
