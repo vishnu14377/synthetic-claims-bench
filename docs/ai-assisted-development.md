@@ -1,0 +1,41 @@
+# How AI-generated code in this repo was reviewed
+
+I built this project with Claude Code as a pair programmer. The rule I follow, here and at work: AI-generated
+code is a draft, and it merges only after it passes the same checks as human code. This file records what
+those checks were and what they caught.
+
+## Checks
+
+1. **Verify library APIs against current docs, not memory.** Generated code tends to reproduce older APIs.
+   I checked SDV, scikit-learn and the SageMaker SDK against current documentation before writing the wrappers.
+2. **Probe before building.** I ran small throwaway scripts against the installed libraries to confirm
+   real input and output shapes before writing the wrappers.
+3. **Tests that can fail for the right reason.** Each evaluation metric has a positive and a negative test.
+   Identical tables must score 1.0. A copied training set must fail the privacy gate. A constant column must
+   be trivially detectable. Shuffling a correlated column must lower the pairwise score.
+4. **Sanity rows in the results.** The benchmark always includes `copy_of_train`, which must score near-perfect
+   fidelity and **fail** privacy. If it ever passes, the metrics are broken.
+5. **Lint and CI.** ruff (including the bandit `S` rules) and pytest run on every push, plus a dry run of the
+   SageMaker tuning configuration.
+
+## What review caught
+
+- **SDV 2.x API change.** Early drafts called `synthesizer.fit(df)` and `Metadata.detect_from_dataframe(...)`,
+  the SDV 1.x API. SDV 2.2 requires `{"table": df}` dicts in and returns dicts out, and the single-table
+  detection helper no longer exists. A probe script exposed both before any wrapper was written. Metadata is
+  now declared explicitly, which is also more correct, because auto-detection mistypes the 0/1 target.
+- **Invalid metadata keys.** `computer_representation` on numerical columns is rejected by SDV 2.2's validator.
+  Removed it.
+- **A test that passed by luck.** The utility test's synthetic fixture had such a weak planted signal that ROC
+  AUC landed at 0.599 against a 0.6 threshold. The fix was to strengthen the fixture's signal so the test
+  measures the model rather than noise, not to lower the threshold.
+- **CTGAN batch-size constraint.** CTGAN requires `batch_size` to be a multiple of `pac` (10). The HPO search
+  space uses only valid values rather than letting trials fail at runtime.
+- **SageMaker image availability.** I confirmed the `pytorch-training:2.3-gpu-py311` image resolves for the
+  pinned `framework_version`/`py_version` before writing the launcher.
+
+## What I would not delegate
+
+Metric definitions, the privacy gate threshold, and the train/holdout protocol (one row per patient, holdout
+never shown to a generator) are design decisions. I wrote and reviewed them by hand, because a subtle error
+there produces convincing but wrong results that no unit test catches.

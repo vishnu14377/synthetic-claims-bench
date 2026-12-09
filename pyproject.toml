@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "synthbench"
+version = "0.1.0"
+description = "Benchmark Gaussian Copula, CTGAN, TVAE and a diffusion model for synthetic healthcare claims data: fidelity, utility, privacy."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "sdv>=2.0,<3",
+  "torch>=2.2",
+  "scikit-learn>=1.4",
+  "pandas>=2.0",
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+sagemaker = ["sagemaker>=2.200,<3", "boto3"]
+
+[project.scripts]
+synthbench = "synthbench.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101", "S311"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: trains neural SDV models for a few epochs"]
+filterwarnings = ["ignore::UserWarning", "ignore::FutureWarning"]

@@ -1,0 +1,26 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install (CPU-only torch keeps the job small)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,sagemaker]"
+      - name: Lint
+        run: ruff check src sagemaker tests
+      - name: Test
+        run: pytest -p no:warnings
+      - name: SageMaker config dry run
+        run: python sagemaker/launch.py tune --model ctgan --bucket ci-bucket --dry-run > /dev/null
