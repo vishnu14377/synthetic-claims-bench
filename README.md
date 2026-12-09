@@ -34,10 +34,10 @@ Train rows: 21,000 · holdout rows: 9,000 · 30-day readmission rate: 8.8%
 | Model | Score | Marginals | Pairwise | Detection AUC ↓ | TSTR AUC | Utility kept | DCR ratio | Privacy | Fit (s) |
 |---|---|---|---|---|---|---|---|---|---|
 | copy of train (sanity check) | 0.990 | 0.993 | 0.991 | 0.502 | 0.633 | 0.98 | 0.00 | **FAIL** | 0 |
-| gaussian_copula | 0.478 | 0.842 | 0.942 | 0.999 | 0.517 | 0.12 | 1.58 | pass | 6 |
-| ctgan | 0.654 | 0.916 | 0.957 | 0.905 | 0.575 | 0.55 | 1.14 | pass | 256 |
-| tvae | 0.445 | 0.837 | 0.933 | 0.995 | 0.500 (target collapsed) | 0.00 | 0.76 | **FAIL** | 69 |
-| diffusion | 0.716 | 0.919 | 0.895 | 0.818 | 0.593 | 0.69 | 1.13 | pass | 174 |
+| gaussian_copula | 0.478 | 0.842 | 0.942 | 0.999 | 0.517 | 0.12 | 1.58 | pass | 7 |
+| ctgan | 0.654 | 0.916 | 0.957 | 0.905 | 0.575 | 0.55 | 1.14 | pass | 292 |
+| tvae | 0.452 | 0.860 | 0.935 | 0.993 | 0.500 (target collapsed) | 0.00 | 0.79 | **FAIL** | 74 |
+| diffusion | 0.728 | 0.920 | 0.895 | 0.814 | 0.599 | 0.73 | 1.13 | pass | 179 |
 
 Real-data ceiling (TRTR): ROC AUC 0.636, PR AUC 0.157, recall@top10% 0.217
 
@@ -49,19 +49,19 @@ Minority augmentation (real train + conditionally generated readmissions):
 | + gaussian_copula | 0.633 | 0.152 | 0.226 |
 | + ctgan | 0.595 | 0.120 | 0.157 |
 | + tvae | n/a (no positive rows generated) | | |
-| + diffusion | 0.622 | 0.136 | 0.179 |
+| + diffusion | 0.624 | 0.140 | 0.191 |
 
 Setup: 30,000 patients sampled from the cleaned table (one row per patient), 70/30 stratified split, seed 7.
 CTGAN and TVAE ran 150 epochs; diffusion ran 600 epochs (~12K optimizer steps). Trained on an Apple-silicon laptop.
 "Utility kept" is the share of the real-data model's lift over chance (AUC 0.5) that training on synthetic data
-retains ([ADR 0002](docs/adr/0002-utility-lift-over-chance.md)). Run `20261209T040544Z-60f037` from commit
-`48b1ce1`; its [manifest](results/manifest.json) records the config and data fingerprints and
+retains ([ADR 0002](docs/adr/0002-utility-lift-over-chance.md)). Run `20261209T042425Z-1195c0` from commit
+`763e422`; its [manifest](results/manifest.json) records the config and data fingerprints and
 package versions, and [`configs/benchmark.yaml`](configs/benchmark.yaml) reproduces it.
 
 ### What the numbers say
 
-- **Diffusion ranks first** once it gets a fair training budget. It keeps 69% of the real
-  model's predictive lift and passes the privacy gate. Across three runs with the same seed it kept 69–73%:
+- **Diffusion ranks first** once it gets a fair training budget. It keeps 73% of the real
+  model's predictive lift and passes the privacy gate. Across repeated runs with the same seed it kept 69–73%:
   GPU training on Apple silicon is not bit-for-bit deterministic, so the range is the honest number. In an
   earlier run at 100 epochs (~2K steps) it ranked last; diffusion models need more optimizer steps than GANs.
 - **CTGAN preserves column relationships best** (pairwise 0.957) but keeps less of the predictive
@@ -69,10 +69,10 @@ package versions, and [`configs/benchmark.yaml`](configs/benchmark.yaml) reprodu
 - **Gaussian Copula trains about 43x faster than CTGAN** but keeps almost
   none of the readmission signal (12%). It suits test fixtures, not modeling.
 - **TVAE collapsed the 9% minority class.** It generated zero readmissions, *and* its rows sit closer to training
-  records than unseen real patients do (DCR ratio 0.76), so it fails the privacy gate.
-  Its marginals (0.84) look respectable; without the gate and the collapse check, both problems
+  records than unseen real patients do (DCR ratio 0.79), so it fails the privacy gate.
+  Its marginals (0.86) look respectable; without the gate and the collapse check, both problems
   would have stayed hidden.
-- **No generator is indistinguishable yet.** The best detection AUC is 0.82, so a classifier can
+- **No generator is indistinguishable yet.** The best detection AUC is 0.81, so a classifier can
   still tell synthetic rows apart. That is the main target for SageMaker HPO.
 - **Augmentation did not help here.** Adding synthetic readmissions to real training data raised ROC AUC for
   no model. Gradient boosting already copes with 9%
