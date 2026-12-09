@@ -11,7 +11,7 @@ import pandas as pd
 from synthbench.data import Schema
 from synthbench.evaluation.fidelity import detection_auc, marginal_scores, pairwise_score
 from synthbench.evaluation.privacy import PrivacyReport, dcr_report
-from synthbench.evaluation.utility import TaskScores, train_and_score
+from synthbench.evaluation.utility import POSITIVE, TargetCollapsedError, TaskScores, train_and_score
 
 
 @dataclass
@@ -23,6 +23,7 @@ class Evaluation:
     trtr: TaskScores
     privacy: PrivacyReport
     per_column: dict[str, float] = field(default_factory=dict)
+    target_collapsed: bool = False  # synthetic data contained no positive rows
 
     @property
     def utility_ratio(self) -> float:
@@ -50,6 +51,7 @@ class Evaluation:
             "trtr": self.trtr.as_dict(),
             "privacy": self.privacy.as_dict(),
             "per_column": self.per_column,
+            "target_collapsed": self.target_collapsed,
         }
 
 
@@ -62,14 +64,19 @@ def evaluate(
     seed: int = 7,
 ) -> Evaluation:
     per_col = marginal_scores(holdout, synth, schema)
+    try:
+        tstr, collapsed = train_and_score(synth, holdout, schema, seed=seed), False
+    except TargetCollapsedError:
+        tstr, collapsed = TaskScores.chance(float((holdout[schema.target] == POSITIVE).mean())), True
     return Evaluation(
         marginal=float(np.mean(list(per_col.values()))),
         pairwise=pairwise_score(holdout, synth, schema),
         detection_auc=detection_auc(holdout, synth, schema, seed=seed),
-        tstr=train_and_score(synth, holdout, schema, seed=seed),
+        tstr=tstr,
         trtr=trtr or train_and_score(train, holdout, schema, seed=seed),
         privacy=dcr_report(train, holdout, synth, schema, seed=seed),
         per_column=per_col,
+        target_collapsed=collapsed,
     )
 
 

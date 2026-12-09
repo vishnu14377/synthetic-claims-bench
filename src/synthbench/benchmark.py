@@ -61,14 +61,28 @@ def run(split: Split, schema: Schema, config: RunConfig, out_dir: Path) -> dict[
         synth.head(2_000).to_csv(out_dir / f"sample_{name}.csv", index=False)
 
         evaluation = evaluate(train, holdout, synth, schema, trtr, config.seed)
-        extra = gen.sample_conditional(POSITIVE, int(n_pos * config.augment_multiplier))
-        augmented = train_and_score(augment_minority(train, extra), holdout, schema, config.seed)
-        results["models"][name] = _summarize(evaluation, fit_s, sample_s, augmented.as_dict())
-        logger.info("%s score=%.3f", name, evaluation.score)
+        augmented = _augment(gen, train, holdout, schema, int(n_pos * config.augment_multiplier), config.seed)
+        results["models"][name] = _summarize(evaluation, fit_s, sample_s, augmented)
+        logger.info("%s score=%.3f collapsed=%s", name, evaluation.score, evaluation.target_collapsed)
+        _write(results, out_dir)  # after every model, so a late failure never loses earlier results
 
+    _write(results, out_dir)
+    return results
+
+
+def _write(results: dict[str, Any], out_dir: Path) -> None:
     (out_dir / "metrics.json").write_text(json.dumps(results, indent=2))
     (out_dir / "report.md").write_text(render_markdown(results))
-    return results
+
+
+def _augment(gen: Any, train: pd.DataFrame, holdout: pd.DataFrame, schema: Schema, n: int, seed: int) -> dict[str, float] | None:
+    """Real train + n conditionally generated positives. None if the generator cannot produce positives."""
+    try:
+        extra = gen.sample_conditional(POSITIVE, n)
+    except Exception as err:  # SDV raises ValueError / ConstraintsNotMetError when rejection sampling finds no rows
+        logger.warning("%s could not sample positive rows: %s", gen.name, err)
+        return None
+    return train_and_score(augment_minority(train, extra), holdout, schema, seed).as_dict()
 
 
 def _summarize(evaluation: Any, fit_s: float, sample_s: float, augmented: dict[str, float] | None) -> dict[str, Any]:
@@ -95,7 +109,7 @@ def render_markdown(results: dict[str, Any]) -> str:
         label = "copy of train (sanity check)" if name == COPY_BASELINE else name
         lines.append(
             f"| {label} | {m['score']:.3f} | {m['marginal']:.3f} | {m['pairwise']:.3f} | "
-            f"{m['detection_auc']:.3f} | {m['tstr']['roc_auc']:.3f} | {m['utility_ratio']:.2f} | "
+            f"{m['detection_auc']:.3f} | {_tstr_cell(m)} | {m['utility_ratio']:.2f} | "
             f"{m['privacy']['dcr_ratio']:.2f} | {'pass' if m['privacy_pass'] else '**FAIL**'} | {m['fit_seconds']:.0f} |"
         )
     lines += [
@@ -110,10 +124,16 @@ def render_markdown(results: dict[str, Any]) -> str:
         f"| real only | {trtr['roc_auc']:.3f} | {trtr['pr_auc']:.3f} | {trtr['recall_at_top10']:.3f} |",
     ]
     for name, m in results["models"].items():
-        if m["augmented"]:
+        if m["augmented"] is None and name != COPY_BASELINE:
+            lines.append(f"| + {name} | n/a (no positive rows generated) | | |")
+        elif m["augmented"]:
             a = m["augmented"]
             lines.append(f"| + {name} | {a['roc_auc']:.3f} | {a['pr_auc']:.3f} | {a['recall_at_top10']:.3f} |")
     return "\n".join(lines) + "\n"
+
+
+def _tstr_cell(m: dict[str, Any]) -> str:
+    return "0.500 (target collapsed)" if m.get("target_collapsed") else f"{m['tstr']['roc_auc']:.3f}"
 
 
 def load_results(path: Path) -> pd.DataFrame:

@@ -68,3 +68,14 @@ def test_pairwise_detects_broken_correlation(schema) -> None:
     shuffled["num_medications"] = shuffled["num_medications"].sample(frac=1, random_state=0).to_numpy()
     assert pairwise_score(real, shuffled, schema) < pairwise_score(real, real, schema)
     assert isinstance(real, pd.DataFrame)
+
+
+def test_evaluate_reports_target_collapse_instead_of_crashing(schema) -> None:
+    from synthbench.evaluation import evaluate
+
+    train, holdout = make_table(600, seed=9), make_table(300, seed=10)
+    collapsed = make_table(600, seed=11).assign(**{schema.target: "0"})
+    result = evaluate(train, holdout, collapsed, schema)
+    assert result.target_collapsed
+    assert result.tstr.roc_auc == 0.5
+    assert result.as_dict()["target_collapsed"] is True

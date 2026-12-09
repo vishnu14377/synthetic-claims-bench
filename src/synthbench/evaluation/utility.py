@@ -31,6 +31,15 @@ class TaskScores:
     def as_dict(self) -> dict[str, float]:
         return asdict(self)
 
+    @classmethod
+    def chance(cls, prevalence: float) -> TaskScores:
+        """What a model with no signal scores: used when synthetic data lost the positive class."""
+        return cls(roc_auc=0.5, pr_auc=prevalence, recall_at_top10=OUTREACH_FRACTION)
+
+
+class TargetCollapsedError(ValueError):
+    """The training table contains only one target class."""
+
 
 def recall_at_top(y_true: np.ndarray, scores: np.ndarray, fraction: float = OUTREACH_FRACTION) -> float:
     """Share of all positives captured if we act on the top `fraction` of scores."""
@@ -46,7 +55,7 @@ def train_and_score(train: pd.DataFrame, test: pd.DataFrame, schema: Schema, see
     y_train = (train[schema.target].astype(str) == POSITIVE).astype(int).to_numpy()
     y_test = (test[schema.target].astype(str) == POSITIVE).astype(int).to_numpy()
     if y_train.min() == y_train.max():
-        raise ValueError("training data has a single class; generator collapsed the target")
+        raise TargetCollapsedError("training data has a single class; generator collapsed the target")
     clf = HistGradientBoostingClassifier(
         categorical_features="from_dtype", max_iter=300, learning_rate=0.05, random_state=seed
     ).fit(to_model_frame(train, features, vocab), y_train)
