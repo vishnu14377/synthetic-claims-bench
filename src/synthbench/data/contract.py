@@ -6,13 +6,22 @@ learned from a malformed column.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from synthbench.data.schema import Schema
 from synthbench.exceptions import DataContractError
 
 
-def contract_violations(frame: pd.DataFrame, schema: Schema, *, min_rows: int = 1) -> list[str]:
+def contract_violations(
+    frame: pd.DataFrame, schema: Schema, *, min_rows: int = 1, allow_negative: bool = False
+) -> list[str]:
+    """List every way `frame` breaks the contract.
+
+    `allow_negative` is for generator output: a model may emit slightly negative counts, which `conform`
+    clips to zero by design. Everything else (missing columns, nulls, non-numeric or infinite numbers,
+    unknown target labels) is a real defect in either direction.
+    """
     violations: list[str] = []
     missing = [c for c in schema.columns if c not in frame.columns]
     if missing:
@@ -27,7 +36,9 @@ def contract_violations(frame: pd.DataFrame, schema: Schema, *, min_rows: int = 
         values = pd.to_numeric(frame[col], errors="coerce")
         if values.isna().any() and not frame[col].isna().any():
             violations.append(f"{col}: non-numeric values")
-        elif (values < 0).any():
+        elif np.isinf(values).any():
+            violations.append(f"{col}: infinite values")
+        elif not allow_negative and (values < 0).any():
             violations.append(f"{col}: negative values")
     if schema.target in frame.columns:
         unknown = set(frame[schema.target].astype(str).unique()) - set(schema.target_labels)
@@ -36,9 +47,9 @@ def contract_violations(frame: pd.DataFrame, schema: Schema, *, min_rows: int = 
     return violations
 
 
-def validate(frame: pd.DataFrame, schema: Schema, *, min_rows: int = 1) -> pd.DataFrame:
+def validate(frame: pd.DataFrame, schema: Schema, *, min_rows: int = 1, allow_negative: bool = False) -> pd.DataFrame:
     """Return `frame` unchanged if it satisfies the contract, else raise `DataContractError`."""
-    violations = contract_violations(frame, schema, min_rows=min_rows)
+    violations = contract_violations(frame, schema, min_rows=min_rows, allow_negative=allow_negative)
     if violations:
         raise DataContractError(violations)
     return frame

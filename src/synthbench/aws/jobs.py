@@ -4,10 +4,14 @@ Specs are built as plain dicts first and handed to the SageMaker SDK only at sub
 job can be reviewed with `--dry-run` (and unit-tested) without AWS credentials.
 
 Cost and operations choices (see docs/tradeoffs.md):
-  * Managed Spot training is the default (typically 60-70% cheaper); jobs are minutes long, so an
-    interruption restarts the job rather than resuming from a checkpoint.
+  * Managed Spot training is the default (typically 60-70% cheaper). A single training job gets its own
+    S3 checkpoint prefix, so an interrupted diffusion fit resumes where it stopped; SDV models restart.
+    Tuning trials don't checkpoint: the tuner gives every trial the same checkpoint URI, so trials would
+    overwrite each other's checkpoints. An interrupted trial restarts.
   * GPU only where it pays: g4dn for CTGAN/TVAE/diffusion, CPU for Gaussian Copula.
-  * `max_run` caps runaway jobs; tuning uses early stopping so weak trials stop early.
+  * `max_run` caps runaway jobs. Tuning early stopping is off: the objective (`synth_score`) needs a
+    full evaluation, so it is reported once at the end of training, and SageMaker's early stopping only
+    acts on objective values reported during training.
   * Every resource is tagged project/model for Cost Explorer; metrics stream to CloudWatch.
   * Models register as PendingManualApproval: nothing reaches an endpoint without a human sign-off.
 """
@@ -15,6 +19,7 @@ Cost and operations choices (see docs/tradeoffs.md):
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +35,7 @@ FRAMEWORK_VERSION = "2.3"
 PY_VERSION = "py311"
 PROJECT = "synthetic-claims-bench"
 OBJECTIVE = "synth_score"
+CHECKPOINT_LOCAL_PATH = "/opt/ml/checkpoints"
 METRIC_NAMES = (
     "synth_score",
     "tstr_auc",
@@ -50,7 +56,7 @@ TRAINING_INSTANCE = {
 }
 
 # Search spaces as data: ("int", lo, hi) | ("float-log", lo, hi) | ("choice", [values]).
-# CTGAN batch sizes must be multiples of its pac (10).
+# CTGAN batch sizes must be even and multiples of its pac (default 10); CTGANParams checks this.
 SEARCH_SPACES: dict[str, dict[str, tuple[Any, ...]]] = {
     "ctgan": {
         "epochs": ("int", 100, 500),
@@ -103,7 +109,27 @@ def channels(aws: AwsSettings) -> dict[str, str]:
     return {"train": f"{aws.data_uri}/train", "holdout": f"{aws.data_uri}/holdout"}
 
 
-def estimator_spec(model: str, aws: AwsSettings, hyperparameters: dict[str, Any] | None = None) -> dict[str, Any]:
+def training_job_name(model: str, at: datetime) -> str:
+    """SageMaker-valid job name that also names the job's checkpoint prefix.
+
+    Millisecond resolution, like the SDK's own default, so two jobs started in the same second don't collide.
+    """
+    return f"synth-{model.replace('_', '-')}-{at:%Y%m%d-%H%M%S}-{at.microsecond // 1000:03d}"
+
+
+def checkpoint_uri(aws: AwsSettings, job_name: str) -> str:
+    return f"{aws.output_uri}/checkpoints/{job_name}"
+
+
+def estimator_spec(
+    model: str,
+    aws: AwsSettings,
+    hyperparameters: dict[str, Any] | None = None,
+    *,
+    checkpoint_s3_uri: str | None = None,
+) -> dict[str, Any]:
+    """Estimator kwargs. With `checkpoint_s3_uri`, SageMaker syncs CHECKPOINT_LOCAL_PATH to that prefix and
+    restores it when a Spot job restarts; the training script is told to checkpoint there."""
     if model not in TRAINING_INSTANCE:
         raise ConfigError(f"no training instance mapping for {model!r}")
     spec: dict[str, Any] = {
@@ -125,6 +151,9 @@ def estimator_spec(model: str, aws: AwsSettings, hyperparameters: dict[str, Any]
         "base_job_name": f"synth-{model.replace('_', '-')}",
         "enable_sagemaker_metrics": True,
     }
+    if checkpoint_s3_uri:
+        spec.update(checkpoint_s3_uri=checkpoint_s3_uri, checkpoint_local_path=CHECKPOINT_LOCAL_PATH)
+        spec["hyperparameters"]["checkpoint-dir"] = CHECKPOINT_LOCAL_PATH
     if aws.vpc_subnets:
         spec.update(subnets=aws.vpc_subnets, security_group_ids=aws.vpc_security_groups)
     if aws.kms_key_id:
@@ -143,7 +172,7 @@ def tuner_spec(model: str, aws: AwsSettings, max_jobs: int, max_parallel: int) -
         "strategy": "Bayesian",
         "max_jobs": max_jobs,
         "max_parallel_jobs": max_parallel,
-        "early_stopping_type": "Auto",
+        "early_stopping_type": "Off",  # objective is only reported at the end; see module docstring
         "metric_definitions": METRIC_DEFINITIONS,
         "base_tuning_job_name": f"hpo-{model.replace('_', '-')}",
         "tags": aws.tags(model=model),

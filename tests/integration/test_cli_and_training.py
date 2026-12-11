@@ -9,6 +9,8 @@ import pytest
 from synthbench.aws.training import main as train_main
 from synthbench.cli import EXIT_ERROR, EXIT_OK, main
 from synthbench.data import Split
+from synthbench.generators import diffusion
+from synthbench.generators.diffusion import CHECKPOINT_FILE
 
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
@@ -99,3 +101,29 @@ def test_training_entry_point_writes_model_and_metrics(tmp_path: Path, split_dat
     assert (model_dir / "generator" / "generator.json").exists()
     assert json.loads((model_dir / "metrics.json").read_text())["params"] == {"default_distribution": "norm"}
     assert f"synth_score={metrics['synth_score']:.6f};" in capsys.readouterr().out
+
+
+def test_training_entry_point_accepts_tuning_flags_and_checkpoint_dir(
+    tmp_path: Path, split_data: Split, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a SageMaker tuning trial passes: the model's hyperparameters plus `_tuning_objective_metric`."""
+    monkeypatch.setattr(diffusion, "CHECKPOINT_EVERY_EPOCHS", 1)
+    split_data.train.to_csv(tmp_path / "train.csv", index=False)
+    split_data.holdout.to_csv(tmp_path / "holdout.csv", index=False)
+    model_dir = tmp_path / "model"
+    argv = ["--model", "diffusion", "--train-dir", str(tmp_path), "--holdout-dir", str(tmp_path),
+            "--model-dir", str(model_dir), "--checkpoint-dir", str(tmp_path / "ckpt"),
+            "--_tuning_objective_metric", "synth_score", "--epochs", "2", "--timesteps", "20",
+            "--hidden_dim", "32", "--n_layers", "1", "--device", "cpu"]  # fmt: skip
+    metrics = train_main(argv)
+    assert 0.0 <= metrics["synth_score"] <= 1.0
+    saved = json.loads((model_dir / "metrics.json").read_text())["params"]
+    assert "_tuning_objective_metric" not in saved and saved["epochs"] == 2
+    assert (tmp_path / "ckpt" / CHECKPOINT_FILE).exists()  # --checkpoint-dir reached fit()
+
+
+def test_sagemaker_train_dry_run_names_the_job_and_its_checkpoints(capsys: pytest.CaptureFixture[str]) -> None:
+    argv = ["sagemaker", "train", "--model", "diffusion", "--bucket", "b-1", "--role", ROLE, "--dry-run"]
+    assert main(argv) == EXIT_OK
+    out = json.loads(capsys.readouterr().out)
+    assert out["estimator"]["checkpoint_s3_uri"].endswith(f"/checkpoints/{out['job_name']}")

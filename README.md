@@ -22,8 +22,8 @@ Every model is judged on the three questions a data owner asks before releasing 
 2. **Utility.** Does a model trained on it work on real patients? Train on synthetic, test on real (TSTR),
    measured as the share of the real model's lift over chance that survives.
 3. **Privacy.** Did the generator copy training records? Distance to closest record versus unseen real
-   patients, used as a hard **gate** rather than averaged into the score
-   ([ADR 0001](docs/adr/0001-privacy-as-gate.md)).
+   patients, checked at the median, for exact copies, and in the closest tail, and used as a hard **gate**
+   rather than averaged into the score ([ADR 0001](docs/adr/0001-privacy-as-gate.md)).
 
 ## Results
 
@@ -57,6 +57,8 @@ CTGAN and TVAE ran 150 epochs; diffusion ran 600 epochs (~12K optimizer steps). 
 retains ([ADR 0002](docs/adr/0002-utility-lift-over-chance.md)). Run `20261209T042425Z-1195c0` from commit
 `763e422`; its [manifest](results/manifest.json) records the config and data fingerprints and
 package versions, and [`configs/benchmark.yaml`](configs/benchmark.yaml) reproduces it.
+The privacy gate gained its tail check after this run. Applying the current gate to the run's stored distances
+gives the same pass/fail for every model; the three passing models have 0–2.4% of rows in the tail.
 
 ### What the numbers say
 
@@ -69,7 +71,8 @@ package versions, and [`configs/benchmark.yaml`](configs/benchmark.yaml) reprodu
 - **Gaussian Copula trains about 43x faster than CTGAN** but keeps almost
   none of the readmission signal (12%). It suits test fixtures, not modeling.
 - **TVAE collapsed the 9% minority class.** It generated zero readmissions, *and* its rows sit closer to training
-  records than unseen real patients do (DCR ratio 0.79), so it fails the privacy gate.
+  records than unseen real patients do (DCR ratio 0.79). 21% of its rows are closer to a training record than
+  95% of unseen real patients are (fresh data lands near 5%), so it fails the privacy gate on both counts.
   Its marginals (0.86) look respectable; without the gate and the collapse check, both problems
   would have stayed hidden.
 - **No generator is indistinguishable yet.** The best detection AUC is 0.81, so a classifier can
@@ -148,8 +151,10 @@ synthbench sagemaker register --model diffusion --bucket <bucket> --role <role-a
 ```
 
 Add `--dry-run` to any of these to print the full job specification without calling AWS. Training uses
-Managed Spot by default. Tuning is Bayesian with early stopping, and its objective is the composite
-`synth_score`. Models register as `PendingManualApproval` with their metrics attached, so a reviewer
+Managed Spot by default. A single training job (`synthbench sagemaker train`) checkpoints to its own S3 prefix,
+so an interrupted diffusion fit resumes where it stopped. Tuning is Bayesian and its objective is the composite
+`synth_score`. Early stopping is off, because that score needs a full evaluation and is only reported once
+training ends. Models register as `PendingManualApproval` with their metrics attached, so a reviewer
 checks `privacy_pass` before anything is deployed. Serverless is the default endpoint mode;
 real-time endpoints get 20% data capture.
 
@@ -157,9 +162,10 @@ real-time endpoints get 20% data capture.
 
 - `mypy --strict` across the package. Pydantic models validate configs, hyperparameters, and API requests.
 - ruff with security (bandit), pylint, and simplification rule sets; formatting enforced in CI.
-- Unit and integration tests cover the data contract, every metric (each with a negative test), generator
-  save/load round trips, the pipeline's failure isolation, the HTTP service, the CLI, and the SageMaker
-  entry point. CI fails below 80% branch coverage.
+- Unit and integration tests cover the data contract on input and generated output, every metric (each with a
+  negative test), generator save/load round trips, checkpoint resume (a resumed diffusion fit must match an
+  uninterrupted one), the pipeline's failure isolation, the HTTP service, the CLI, and the SageMaker entry point
+  run with the flags a tuning trial receives. CI fails below 80% branch coverage.
 - CI runs on Python 3.11 and 3.12 and builds the serving image on every push.
 
 ## Limitations

@@ -8,6 +8,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from synthbench.data import TARGET
+from synthbench.generators.sdv_models import GaussianCopulaGenerator
 from synthbench.serving import ServiceSettings, create_app
 
 pytestmark = pytest.mark.integration
@@ -55,6 +57,22 @@ def test_bad_requests_get_clear_status_codes(
 
 def test_malformed_invocation_body_is_400(client: TestClient) -> None:
     assert client.post("/invocations", content=b"not json").status_code == 400
+
+
+def test_model_output_that_breaks_the_contract_is_a_logged_server_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    original = GaussianCopulaGenerator._sample
+
+    def bad_label(self: GaussianCopulaGenerator, n: int) -> pd.DataFrame:
+        return original(self, n).assign(**{TARGET: "2"})
+
+    monkeypatch.setattr(GaussianCopulaGenerator, "_sample", bad_label)
+    with caplog.at_level("ERROR"):
+        response = client.post("/v1/generate", json={"n_rows": 5})
+    assert response.status_code == 500  # the model is at fault, not the request
+    logged = [r for r in caplog.records if r.getMessage() == "generator output broke the data contract"]
+    assert logged and "unexpected" in logged[0].error  # the violations reach the server log
 
 
 def test_service_reports_unhealthy_when_model_is_missing(tmp_path: Path) -> None:

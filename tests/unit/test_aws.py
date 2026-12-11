@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from synthbench.aws.jobs import (
+    CHECKPOINT_LOCAL_PATH,
     METRIC_DEFINITIONS,
     SEARCH_SPACES,
     AwsSettings,
     channels,
+    checkpoint_uri,
     endpoint_spec,
     estimator_spec,
     registry_spec,
+    training_job_name,
     tuner_spec,
 )
 from synthbench.aws.training import _hyperparameters, read_channel
@@ -60,12 +65,31 @@ def test_unknown_model_and_bad_parallelism_are_rejected(aws: AwsSettings) -> Non
 def test_tuner_objective_matches_a_metric_definition(aws: AwsSettings) -> None:
     spec = tuner_spec("diffusion", aws, 20, 4)
     assert spec["objective_metric_name"] in {m["Name"] for m in METRIC_DEFINITIONS}
-    assert spec["strategy"] == "Bayesian" and spec["early_stopping_type"] == "Auto"
+    assert spec["strategy"] == "Bayesian"
+    # The objective is only printed once, after training, so SageMaker's early stopping has nothing to act on.
+    assert spec["early_stopping_type"] == "Off"
 
 
 def test_ctgan_search_space_respects_pac() -> None:
     _, sizes = SEARCH_SPACES["ctgan"]["batch_size"]
-    assert all(size % 10 == 0 for size in sizes)
+    assert all(size % 10 == 0 and size % 2 == 0 for size in sizes)
+
+
+def test_training_job_gets_its_own_checkpoint_prefix(aws: AwsSettings) -> None:
+    name = training_job_name("gaussian_copula", datetime(2026, 12, 11, 9, 30, 5, 123456, tzinfo=UTC))
+    assert name == "synth-gaussian-copula-20261211-093005-123"  # milliseconds, like the SDK's own default
+    assert re.fullmatch(r"[a-zA-Z0-9](-*[a-zA-Z0-9]){0,62}", name)  # SageMaker job-name rule
+    uri = checkpoint_uri(aws, name)
+    assert uri == f"s3://ml-artifacts/synthetic-claims-bench/output/checkpoints/{name}"
+
+    spec = estimator_spec("diffusion", aws, {"epochs": 600}, checkpoint_s3_uri=uri)
+    assert spec["checkpoint_s3_uri"] == uri and spec["checkpoint_local_path"] == CHECKPOINT_LOCAL_PATH
+    assert spec["hyperparameters"]["checkpoint-dir"] == CHECKPOINT_LOCAL_PATH
+
+
+def test_tuning_estimator_has_no_shared_checkpoint_prefix(aws: AwsSettings) -> None:
+    spec = estimator_spec("diffusion", aws)
+    assert "checkpoint_s3_uri" not in spec and "checkpoint-dir" not in spec["hyperparameters"]
 
 
 def test_registry_and_endpoint_specs(aws: AwsSettings) -> None:
@@ -82,6 +106,12 @@ def test_hyperparameter_flags_are_parsed_to_native_types() -> None:
     assert parsed == {"epochs": 300, "generator_lr": 2e-4, "default_distribution": "beta"}
     with pytest.raises(ConfigError, match="malformed"):
         _hyperparameters(["--epochs"])
+
+
+def test_sagemaker_reserved_hyperparameters_are_dropped() -> None:
+    # Automatic Model Tuning adds `_tuning_objective_metric`; the generator params models reject unknown keys.
+    flags = ["--epochs", "300", "--_tuning_objective_metric", "synth_score", "--sagemaker_program", "train.py"]
+    assert _hyperparameters(flags) == {"epochs": 300}
 
 
 def test_read_channel_reports_missing_file(tmp_path: Path, schema: Schema) -> None:

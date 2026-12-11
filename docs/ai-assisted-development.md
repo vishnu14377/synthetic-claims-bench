@@ -40,8 +40,8 @@ those checks were and what they caught.
 - **A crash that would have hidden a finding.** The first full run crashed when TVAE generated no minority-class
   rows, and it lost the earlier models' results with it. Collapse is now recorded as a result (chance-level
   utility plus a `target_collapsed` flag), and results are written after every model.
-- **CTGAN batch-size constraint.** CTGAN requires `batch_size` to be a multiple of `pac` (10). The HPO search
-  space uses only valid values rather than letting trials fail at runtime.
+- **CTGAN batch-size constraint.** CTGAN requires an even `batch_size` that is a multiple of `pac` (10 by
+  default). The HPO search space uses only valid values rather than letting trials fail at runtime.
 - **A persistence bug only a reload exposes.** Saving SDV models worked, but `CTGANSynthesizer.load` no longer
   exists in SDV 2.x; loading moved to `sdv.utils.load_synthesizer`. Unit tests that only saved would have
   passed. The serving integration test loads the artifact into the HTTP service, and it failed on the first
@@ -51,6 +51,38 @@ those checks were and what they caught.
   test with `monkeypatch`.
 - **SageMaker image availability.** I confirmed the `pytorch-training:2.3-gpu-py311` image resolves for the
   pinned `framework_version`/`py_version` before writing the launcher.
+
+## What a second review caught
+
+After the first results were published, I had the code reviewed again against how SageMaker actually runs
+it. That review found six problems the tests did not cover. Each is fixed and now has a test:
+
+- **Tuning trials would have failed at startup.** SageMaker Automatic Model Tuning adds a
+  `_tuning_objective_metric` hyperparameter to every trial. The entry point passed every unknown flag to the
+  generator's params model, which rejects unknown keys. SageMaker-reserved keys are now dropped first, and an
+  integration test runs the entry point with the flags a tuning trial receives.
+- **Early stopping could never fire.** `synth_score` needs a full evaluation, so it is printed once, after
+  training. Automatic early stopping acts on objective values reported during training, so it had nothing to
+  act on. It is now explicitly off, and the docs no longer claim savings it couldn't deliver.
+- **No checkpoints on Spot.** Jobs had a two-hour `max_run` and no checkpoint, so a Spot interruption late in
+  a long diffusion fit lost everything. Diffusion now checkpoints and resumes, and a test checks that a
+  resumed fit matches an uninterrupted one weight for weight.
+- **Generated rows were conformed, not validated.** Despite the contract docstring, sampling only coerced
+  types: a null category would have become the string "nan" and an unknown label would have passed through.
+  Output is now validated before it is conformed.
+- **A hard-coded constant.** The CTGAN check used 10 instead of the configured `pac`, and missed CTGAN's
+  separate even-batch requirement.
+- **The privacy gate ignored the tail.** `too_close_rate` was reported but not gated. It now is. The published
+  pass/fail results don't change, but TVAE now fails on two counts instead of one.
+
+A review of those fixes found one more serious problem. The SageMaker image runs PyTorch 2.3, whose
+`OneCycleLR` keeps a function in its saved state. The checkpoint loader uses `weights_only=True`, which refuses
+to unpickle functions, so in the container every resume would have quietly started from epoch 0. The
+resume test passed only because the development environment runs a newer PyTorch. The checkpoint now stores
+only plain scheduler data, and the resume test also runs with a scheduler that behaves like 2.3. The same
+review moved contract failures in generated output from HTTP 422 to a logged 500, since the model is at fault,
+not the caller. It also added milliseconds to job names so two jobs started in the same second can't collide,
+and tightened tests that would have passed against the old code.
 
 ## What I would not delegate
 

@@ -50,7 +50,7 @@ sequenceDiagram
     participant EP as Endpoint
     Dev->>S3: synthbench sagemaker prepare (train/holdout CSV)
     Dev->>HPO: synthbench sagemaker tune --model diffusion
-    HPO->>Train: Bayesian trials, early stopping
+    HPO->>Train: Bayesian trials (objective reported at the end)
     Train->>Train: fit → save generator → evaluate
     Train-->>HPO: synth_score and privacy_pass metrics via CloudWatch
     Train->>S3: model.tar.gz (generator/ + metrics.json)
@@ -68,7 +68,8 @@ sequenceDiagram
 - **Reproducible by construction.** Seeds are set per sampling batch. Every run records which code,
   config, and data produced it, and saved generators carry a format version that `load` checks.
 - **Bounded cost.** Sampling is batched. Evaluation metrics cap the rows they score. HTTP requests have
-  a row limit. Spot training has `max_run`.
+  a row limit. Spot training has `max_run`, and a single training job checkpoints the diffusion model to
+  its own S3 prefix, so an interruption resumes instead of starting over.
 - **Cloud-agnostic core.** Nothing outside `aws/` imports the SageMaker SDK. The core runs the same on a
   laptop, in CI, or inside a training container.
 

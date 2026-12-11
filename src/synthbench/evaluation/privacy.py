@@ -73,6 +73,20 @@ def dcr_report(
 
 
 def passes_gate(report: PrivacyReport, gate: PrivacyGateConfig) -> bool:
-    """Synthetic rows must be no closer to training records than unseen real rows are."""
+    """Synthetic rows must be no closer to training records than unseen real rows are.
+
+    Three checks, all required:
+      * the median distance (DCR ratio) is not much smaller than for unseen real rows;
+      * exact copies are no more common than among unseen real rows;
+      * the tail: few synthetic rows sit closer to a training record than 95% of unseen real rows do.
+        The median alone can hide a minority of near-copies. Fresh real data lands at about 5% here.
+
+    When the holdout's own 5th percentile is an exact match, `too_close_rate` falls back to the exact-match
+    rate (see `dcr_report`), so its limit never drops below the exact-match allowance.
+    """
     allowed_exact = gate.max_exact_match_multiplier * report.exact_match_holdout + gate.exact_match_slack
-    return report.dcr_ratio >= gate.min_dcr_ratio and report.exact_match_synthetic <= allowed_exact
+    return (
+        report.dcr_ratio >= gate.min_dcr_ratio
+        and report.exact_match_synthetic <= allowed_exact
+        and report.too_close_rate <= max(gate.max_too_close_rate, allowed_exact)
+    )

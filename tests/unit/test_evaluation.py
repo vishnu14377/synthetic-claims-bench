@@ -9,7 +9,7 @@ from synthbench.data import Schema
 from synthbench.encoding import TabularEncoder
 from synthbench.evaluation import composite_score, evaluate, utility_retained
 from synthbench.evaluation.fidelity import detection_auc, marginal_scores, pairwise_score
-from synthbench.evaluation.privacy import dcr_report, passes_gate
+from synthbench.evaluation.privacy import PrivacyReport, dcr_report, passes_gate
 from synthbench.evaluation.utility import TargetCollapsedError, TaskScores, recall_at_top, train_and_score
 from tests.conftest import make_table
 
@@ -48,6 +48,30 @@ def test_privacy_gate_fails_copied_rows_and_passes_fresh_rows(schema: Schema) ->
     assert copied.exact_match_synthetic == 1.0
     assert not passes_gate(copied, GATE)
     assert passes_gate(fresh, GATE)
+
+
+def _report(too_close: float, exact_holdout: float = 0.0) -> PrivacyReport:
+    """A report whose median DCR and exact-match rate pass, so only the tail check decides."""
+    return PrivacyReport(
+        dcr_median_synthetic=2.7,
+        dcr_median_holdout=2.4,
+        dcr_ratio=1.125,
+        exact_match_synthetic=exact_holdout,
+        exact_match_holdout=exact_holdout,
+        too_close_rate=too_close,
+    )
+
+
+def test_privacy_gate_fails_a_minority_of_near_copies_the_median_hides() -> None:
+    assert passes_gate(_report(too_close=0.05), GATE)  # what fresh real data looks like
+    assert not passes_gate(_report(too_close=0.21), GATE)  # TVAE's published rate, despite a healthy median
+
+
+def test_too_close_limit_never_undercuts_the_exact_match_allowance() -> None:
+    # Coarse tables: when the holdout's 5th-percentile distance is 0, too_close_rate is the exact-match rate,
+    # already bounded by the exact-match check (1.5 x 0.10 + 0.01 = 0.16 here).
+    assert passes_gate(_report(too_close=0.12, exact_holdout=0.10), GATE)
+    assert not passes_gate(_report(too_close=0.17, exact_holdout=0.10), GATE)
 
 
 def test_utility_learns_planted_signal(schema: Schema) -> None:

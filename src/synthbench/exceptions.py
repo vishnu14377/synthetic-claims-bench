@@ -23,6 +23,10 @@ class GeneratorError(SynthBenchError):
     """A generator failed to fit, sample, save or load."""
 
 
+class GeneratorOutputError(GeneratorError):
+    """A fitted generator produced rows that break the data contract: a model fault, not a caller's."""
+
+
 class GeneratorNotFittedError(GeneratorError):
     """`sample` or `save` was called before `fit`."""
 

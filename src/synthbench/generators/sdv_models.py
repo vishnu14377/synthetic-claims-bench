@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Self
 
 import pandas as pd
 import torch
-from pydantic import Field, field_validator
+from pydantic import Field, model_validator
 from sdv.metadata import Metadata
 from sdv.sampling import Condition
 from sdv.single_table import CTGANSynthesizer, GaussianCopulaSynthesizer, TVAESynthesizer
@@ -92,13 +92,13 @@ class CTGANParams(_NeuralParams):
     discriminator_lr: float = Field(2e-4, gt=0, lt=1)
     pac: int = Field(10, ge=1)
 
-    @field_validator("batch_size")
-    @classmethod
-    def _multiple_of_pac(cls, value: int) -> int:
-        # CTGAN packs `pac` rows per discriminator sample; batch_size must divide evenly.
-        if value % 10:
-            raise ValueError("batch_size must be a multiple of 10 (CTGAN pac)")
-        return value
+    @model_validator(mode="after")
+    def _batch_fits_pac(self) -> Self:
+        # CTGAN asserts an even batch_size, and its discriminator packs `pac` rows into each sample,
+        # so the batch must also divide evenly by pac. Checked here so a bad combination fails before training.
+        if self.batch_size % 2 or self.batch_size % self.pac:
+            raise ValueError(f"batch_size ({self.batch_size}) must be even and a multiple of pac ({self.pac})")
+        return self
 
 
 @register

@@ -19,7 +19,13 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from synthbench import __version__
 from synthbench.data.contract import conform, validate
 from synthbench.data.schema import Schema
-from synthbench.exceptions import ArtifactError, GeneratorError, GeneratorNotFittedError
+from synthbench.exceptions import (
+    ArtifactError,
+    DataContractError,
+    GeneratorError,
+    GeneratorNotFittedError,
+    GeneratorOutputError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,8 @@ class GeneratorParams(BaseModel):
 class Generator(ABC):
     name: ClassVar[str]
     params_model: ClassVar[type[GeneratorParams]] = GeneratorParams
+    # Whether `fit` can resume from a checkpoint directory (e.g. after a Spot interruption).
+    supports_checkpoints: ClassVar[bool] = False
 
     def __init__(self, schema: Schema, seed: int = 7, **params: Any) -> None:
         self.schema = schema
@@ -48,10 +56,19 @@ class Generator(ABC):
         except ValidationError as err:
             raise GeneratorError(f"invalid hyperparameters for {self.name}: {err}") from err
         self._fitted = False
+        self._checkpoint_dir: Path | None = None
 
     # ------------------------------------------------------------------ public API
-    def fit(self, data: pd.DataFrame) -> Self:
+    def fit(self, data: pd.DataFrame, *, checkpoint_dir: Path | None = None) -> Self:
+        """Train on `data`. With `checkpoint_dir`, generators that support it save progress there during
+        training and resume from it when the same fit is restarted."""
         frame = conform(validate(data, self.schema, min_rows=MIN_TRAIN_ROWS), self.schema)
+        if checkpoint_dir is not None and not self.supports_checkpoints:
+            logger.warning(
+                "generator does not checkpoint; an interrupted fit restarts from scratch",
+                extra={"generator": self.name},
+            )
+        self._checkpoint_dir = checkpoint_dir if self.supports_checkpoints else None
         self._seed_everything(self.seed)
         logger.info("fitting generator", extra={"generator": self.name, "rows": len(frame)})
         try:
@@ -138,7 +155,25 @@ class Generator(ABC):
         for i, start in enumerate(range(0, n, batch_size)):
             self._seed_everything(self.seed + 1 + i)  # reproducible yet distinct per batch
             parts.append(draw(min(batch_size, n - start)))
-        return conform(pd.concat(parts, ignore_index=True), self.schema)
+        return self._checked_output(pd.concat(parts, ignore_index=True), n)
+
+    def _checked_output(self, frame: pd.DataFrame, requested: int) -> pd.DataFrame:
+        """Validate raw generator output against the contract, then conform it.
+
+        Without this, a null categorical would become the string "nan" and an unknown target label would
+        pass straight through to whoever consumes the synthetic data.
+        """
+        try:
+            validate(frame, self.schema, allow_negative=True)
+        except DataContractError as err:
+            problems = "; ".join(err.violations)
+            raise GeneratorOutputError(f"{self.name} produced rows that break the data contract: {problems}") from err
+        if len(frame) < requested:
+            logger.warning(
+                "generator returned fewer rows than requested",
+                extra={"generator": self.name, "requested": requested, "returned": len(frame)},
+            )
+        return conform(frame, self.schema)
 
     def _require_fitted(self) -> None:
         if not self._fitted:

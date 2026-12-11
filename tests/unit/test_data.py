@@ -102,6 +102,19 @@ def test_contract_flags_non_numeric_and_too_few_rows(table: pd.DataFrame, schema
     assert any("at least" in v for v in contract_violations(table.head(3), schema, min_rows=10))
 
 
+def test_contract_flags_infinite_counts(table: pd.DataFrame, schema: Schema) -> None:
+    bad = table.astype({"num_procedures": float}).copy()
+    bad.loc[0, "num_procedures"] = float("inf")
+    assert contract_violations(bad, schema) == ["num_procedures: infinite values"]
+
+
+def test_negative_counts_can_be_allowed_for_generator_output(table: pd.DataFrame, schema: Schema) -> None:
+    raw = table.astype({"num_procedures": float}).copy()
+    raw.loc[0, "num_procedures"] = -0.4  # generators may undershoot; conform clips to 0
+    assert contract_violations(raw, schema) == ["num_procedures: negative values"]
+    assert contract_violations(raw, schema, allow_negative=True) == []
+
+
 def test_conform_orders_columns_and_canonicalises_types(table: pd.DataFrame, schema: Schema) -> None:
     shuffled = table[list(reversed(table.columns))].astype({"time_in_hospital": float})
     shuffled.loc[0, "time_in_hospital"] = 2.6

@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from synthbench import __version__, generators
-from synthbench.exceptions import ArtifactError, GeneratorError
+from synthbench.exceptions import ArtifactError, GeneratorError, GeneratorOutputError
 from synthbench.generators import Generator
 from synthbench.generators.base import read_metadata
 from synthbench.serving.settings import ServiceSettings
@@ -132,6 +132,12 @@ def create_app(settings: ServiceSettings | None = None) -> FastAPI:
     @app.exception_handler(GeneratorError)
     async def generator_error(_: Request, err: GeneratorError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(err)})
+
+    @app.exception_handler(GeneratorOutputError)
+    async def generator_output_error(_: Request, err: GeneratorOutputError) -> JSONResponse:
+        # The request was fine; the model is broken. A 5xx puts this on server-error alarms, not client ones.
+        logger.error("generator output broke the data contract", extra={"error": str(err)})
+        return JSONResponse(status_code=500, content={"detail": "generator produced invalid output"})
 
     return app
 

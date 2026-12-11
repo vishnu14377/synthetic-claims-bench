@@ -38,6 +38,12 @@ class PrivacyGateConfig(_Strict):
     min_dcr_ratio: float = Field(0.9, gt=0.0, description="synthetic DCR / holdout DCR must be at least this")
     max_exact_match_multiplier: float = Field(1.5, ge=1.0)
     exact_match_slack: float = Field(0.01, ge=0.0)
+    max_too_close_rate: float = Field(
+        0.10,
+        gt=0.0,
+        le=1.0,
+        description="max share of synthetic rows nearer a training record than 95% of unseen real rows (~5% expected)",
+    )
 
 
 class EvaluationConfig(_Strict):

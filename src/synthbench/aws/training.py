@@ -1,7 +1,8 @@
 """Training-job logic that runs inside the SageMaker container (entry point: sagemaker/train.py).
 
 Inputs arrive through the `train` and `holdout` channels; hyperparameters arrive as CLI flags and
-are validated by the generator's own params model. Outputs:
+are validated by the generator's own params model. SageMaker adds reserved flags of its own (Automatic
+Model Tuning passes `_tuning_objective_metric`), which are dropped before validation. Outputs:
   * SM_MODEL_DIR/generator/   the saved generator, packaged by SageMaker as model.tar.gz and
                               served as-is by the inference container
   * SM_MODEL_DIR/metrics.json evaluation metrics, also printed as `name=value;` for CloudWatch/HPO
@@ -30,6 +31,8 @@ from synthbench.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
 GENERATOR_SUBDIR = "generator"
+# Hyperparameters SageMaker sets for itself rather than for the training script.
+RESERVED_PREFIXES = ("_", "sagemaker_")
 
 
 def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, dict[str, Any]]:
@@ -39,15 +42,31 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, dict[
     p.add_argument("--train-dir", type=Path, default=Path(os.environ.get("SM_CHANNEL_TRAIN", "data/split")))
     p.add_argument("--holdout-dir", type=Path, default=Path(os.environ.get("SM_CHANNEL_HOLDOUT", "data/split")))
     p.add_argument("--model-dir", type=Path, default=Path(os.environ.get("SM_MODEL_DIR", "artifacts/model")))
+    p.add_argument(
+        "--checkpoint-dir",
+        "--checkpoint_dir",
+        dest="checkpoint_dir",
+        type=Path,
+        default=None,
+        help="resume from and write training checkpoints here (synced to S3 by SageMaker)",
+    )
     args, unknown = p.parse_known_args(argv)
     return args, _hyperparameters(unknown)
 
 
 def _hyperparameters(flags: list[str]) -> dict[str, Any]:
-    """SageMaker passes hyperparameters as `--key value` strings; types are coerced by the params model."""
+    """SageMaker passes hyperparameters as `--key value` strings; types are coerced by the params model.
+
+    Reserved keys (`_tuning_objective_metric`, `sagemaker_*`) belong to SageMaker, not the generator, so
+    they are dropped here; passing them on would fail the params model, which rejects unknown keys.
+    """
     if len(flags) % 2:
         raise ConfigError(f"malformed hyperparameter flags: {flags}")
-    return {k.lstrip("-").replace("-", "_"): _parse_value(v) for k, v in zip(flags[::2], flags[1::2], strict=True)}
+    parsed = {k.lstrip("-").replace("-", "_"): _parse_value(v) for k, v in zip(flags[::2], flags[1::2], strict=True)}
+    reserved = sorted(k for k in parsed if k.startswith(RESERVED_PREFIXES))
+    if reserved:
+        logger.info("ignoring SageMaker-reserved hyperparameters", extra={"keys": reserved})
+    return {k: v for k, v in parsed.items() if k not in reserved}
 
 
 def _parse_value(raw: str) -> Any:
@@ -74,7 +93,7 @@ def main(argv: list[str] | None = None) -> dict[str, float]:
     logger.info("training job", extra={"generator": args.model, "params": params, "train_rows": len(train)})
 
     t0 = time.perf_counter()
-    gen = generators.create(args.model, schema, args.seed, **params).fit(train)
+    gen = generators.create(args.model, schema, args.seed, **params).fit(train, checkpoint_dir=args.checkpoint_dir)
     fit_seconds = time.perf_counter() - t0
     gen.save(args.model_dir / GENERATOR_SUBDIR)
 

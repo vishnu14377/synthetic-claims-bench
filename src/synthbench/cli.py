@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -108,16 +109,19 @@ def cmd_sm_prepare(args: argparse.Namespace) -> None:
 
 
 def cmd_sm_train(args: argparse.Namespace) -> None:
-    from synthbench.aws.jobs import channels, estimator_spec
+    from synthbench.aws.jobs import channels, checkpoint_uri, estimator_spec, training_job_name
 
     aws, params = _aws(args), json.loads(args.params)
     generators.create(args.model, _schema(), **params)  # fail locally before paying for an instance
+    job_name = training_job_name(args.model, datetime.now(UTC))
     if args.dry_run:
-        _dump({"estimator": estimator_spec(args.model, aws, params), "inputs": channels(aws)})
+        spec = estimator_spec(args.model, aws, params, checkpoint_s3_uri=checkpoint_uri(aws, job_name))
+        _dump({"job_name": job_name, "estimator": spec, "inputs": channels(aws)})
         return
     from synthbench.aws.submit import train
 
-    logger.info("training job submitted", extra={"job": train(args.model, aws, params, args.wait)})
+    submitted = train(args.model, aws, params, args.wait, job_name=job_name)
+    logger.info("training job submitted", extra={"job": submitted})
 
 
 def cmd_sm_tune(args: argparse.Namespace) -> None:

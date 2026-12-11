@@ -26,6 +26,7 @@ evaluation:
     min_dcr_ratio: 0.9
     max_exact_match_multiplier: 1.5
     exact_match_slack: 0.01
+    max_too_close_rate: 0.10
 
 tracking:
   backend: local         # or "mlflow" (works with SageMaker managed MLflow)

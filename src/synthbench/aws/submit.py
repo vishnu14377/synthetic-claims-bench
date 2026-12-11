@@ -10,6 +10,7 @@ from synthbench.aws.jobs import (
     AwsSettings,
     build_ranges,
     channels,
+    checkpoint_uri,
     endpoint_spec,
     estimator_spec,
     registry_spec,
@@ -31,13 +32,16 @@ def upload_split(split_dir: Path, aws: AwsSettings) -> dict[str, str]:
     return uris
 
 
-def train(model: str, aws: AwsSettings, hyperparameters: dict[str, Any], wait: bool) -> str:
+def train(model: str, aws: AwsSettings, hyperparameters: dict[str, Any], wait: bool, *, job_name: str) -> str:
+    """Submit one training job. Its checkpoints live under a prefix named after the job, so a Spot restart
+    of this job resumes its own progress and no other job's."""
     from sagemaker.pytorch import PyTorch
 
-    estimator = PyTorch(**estimator_spec(model, aws, hyperparameters))
-    estimator.fit(channels(aws), wait=wait)
-    job_name: str = estimator.latest_training_job.name
-    return job_name
+    spec = estimator_spec(model, aws, hyperparameters, checkpoint_s3_uri=checkpoint_uri(aws, job_name))
+    estimator = PyTorch(**spec)
+    estimator.fit(channels(aws), wait=wait, job_name=job_name)
+    submitted: str = estimator.latest_training_job.name
+    return submitted
 
 
 def tune(model: str, aws: AwsSettings, max_jobs: int, max_parallel: int, wait: bool) -> str:

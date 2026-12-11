@@ -38,8 +38,11 @@ Other choices:
 - **Training a classifier on a rare outcome:** conditional sampling of the positive class only, added to real
   training data (the "augmentation" table in the README). The synthetic rows stay out of the test set; the
   holdout is always 100% real.
-- **Rejection of invalid rows:** SDV enforces min/max and rounding. The diffusion decoder clips to the
-  observed quantile range, and `Generator._finalize` enforces non-negative integer counts.
+- **Rejection of invalid rows:** SDV enforces min/max and rounding, and the diffusion decoder clips to the
+  observed quantile range. `Generator._checked_output` then checks every sampled batch against the data
+  contract: missing columns, nulls, non-numeric or infinite counts and unknown target labels raise
+  `GeneratorOutputError` instead of being coerced (the service returns 500, since the model is at fault).
+  Slightly negative counts are allowed; `conform` rounds counts and clips them at zero.
 
 ## 4. Evaluating synthetic data: why three axes and not one number
 
@@ -53,8 +56,10 @@ Other choices:
    because that's how a care-management team uses a readmission model: they can only call so many patients.
 3. **Privacy.** Distance to closest record (DCR) against the training set, benchmarked against real holdout
    rows the model never saw. A model that memorizes produces synthetic rows *closer* to training rows than
-   fresh real patients are. The `copy_of_train` row in the results is a deliberate failure case that proves
-   the gate fires.
+   fresh real patients are. The gate checks the median distance, exact copies, and the closest tail: at most
+   10% of synthetic rows may sit closer to a training record than 95% of unseen real rows do (fresh data
+   lands near 5%). The median alone can look healthy while a minority of rows are near-copies. The
+   `copy_of_train` row in the results is a deliberate failure case that proves the gate fires.
 
 The composite `synth_score` averages fidelity and utility only. Privacy is a hard **gate**: a model that
 copies records must not be rescued by an average. That composite is also the SageMaker HPO objective.
@@ -65,15 +70,20 @@ a provable privacy budget.
 
 ## 5. Operating it on AWS
 
-- **Spot vs. on-demand.** Managed Spot cuts training cost substantially. Each job here runs for minutes, so the
-  simplest correct design is to let an interrupted job restart rather than build checkpoint/resume into
-  SDV models, which don't expose it cleanly. For long diffusion runs (hours), I would add checkpointing
-  to `/opt/ml/checkpoints` with `checkpoint_s3_uri`.
+- **Spot vs. on-demand.** Managed Spot cuts training cost substantially. The diffusion model saves its model,
+  optimizer, scheduler and RNG state to `/opt/ml/checkpoints` every 25 epochs. A single training job gets
+  its own `checkpoint_s3_uri` prefix, named after the job, so a Spot restart resumes its own progress. On
+  CPU a resumed fit matches an uninterrupted one exactly, and a test checks that. A checkpoint is only resumed
+  by the same fit (same data, parameters and seed). SDV models don't expose their training loop, so they
+  restart, which costs minutes. Tuning trials don't checkpoint: the tuner gives every trial the same
+  checkpoint URI, so trials would overwrite each other's checkpoints.
 - **Instance choice.** Gaussian Copula is CPU-bound and gains nothing from a GPU. CTGAN, TVAE and diffusion go
   on `ml.g4dn.xlarge`, the cheapest NVIDIA option that still gives a large speed-up for these MLP-sized models.
 - **HPO.** Bayesian search, 20 jobs and 4 in parallel by default. Higher parallelism finishes sooner but
-  learns less between rounds. `early_stopping_type="Auto"` stops trials whose intermediate objective
-  trails the best ones.
+  learns less between rounds. Early stopping is off. SageMaker's automatic early stopping compares the
+  objective a trial reports during training, but `synth_score` needs a full evaluation (sampling, a
+  detection classifier, TSTR), so it is reported once at the end. Turning it on would only suggest
+  savings that never happen. Making it useful would mean a cheap per-epoch proxy metric as the objective.
 - **Guardrails.** `max_run` caps runaway jobs. Every generator declares its hyperparameters as a Pydantic model that rejects
   unknown keys and out-of-range values, so a typo in a tuning range fails the first job (or the local
   `--dry-run`) instead of silently tuning nothing.

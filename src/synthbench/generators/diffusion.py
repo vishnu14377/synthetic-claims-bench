@@ -8,12 +8,19 @@ Differences from TabDDPM (Kotelnikov et al., 2023):
 Conditioning: the target label is embedded and added to the denoiser input. During training the
 label is replaced by a null token with probability `cond_dropout`, so one network learns both the
 conditional and unconditional score and supports classifier-free guidance at sampling time.
+
+Checkpointing: given a checkpoint directory, training saves model, optimizer, scheduler and RNG state
+every `CHECKPOINT_EVERY_EPOCHS` epochs and resumes from it when the same fit (same data, parameters and
+seed) is restarted, as after a Spot interruption. On CPU a resumed fit matches an uninterrupted one exactly.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
+import pickle
 from pathlib import Path
 from typing import Any, Literal
 
@@ -33,7 +40,9 @@ logger = logging.getLogger(__name__)
 
 PAYLOAD_FILE = "diffusion.pt"
 ENCODER_FILE = "encoder.joblib"
+CHECKPOINT_FILE = "diffusion-checkpoint.pt"
 LOG_EVERY_EPOCHS = 50
+CHECKPOINT_EVERY_EPOCHS = 25
 
 
 class DiffusionParams(GeneratorParams):
@@ -108,6 +117,7 @@ class DiffusionGenerator(Generator):
     name = "diffusion"
     params_model = DiffusionParams
     params: DiffusionParams
+    supports_checkpoints = True
 
     def __init__(self, schema: Schema, seed: int = 7, **params: Any) -> None:
         super().__init__(schema, seed, **params)
@@ -134,24 +144,40 @@ class DiffusionGenerator(Generator):
         steps_per_epoch = max(1, math.ceil(len(x) / p.batch_size))
         sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=p.lr, total_steps=p.epochs * steps_per_epoch)
 
+        self.loss_history = []
+        fingerprint = self._fit_fingerprint(data)
+        start = self._resume(opt, sched, fingerprint)
         self.model.train()
-        for epoch in range(p.epochs):
-            perm = torch.randperm(len(x), device=self.device)
-            running = 0.0
-            for i in range(steps_per_epoch):
-                idx = perm[i * p.batch_size : (i + 1) * p.batch_size]
-                loss = self._loss(x[idx], y[idx])
-                opt.zero_grad(set_to_none=True)
-                loss.backward()  # type: ignore[no-untyped-call]
-                nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
-                opt.step()
-                sched.step()
-                running += loss.item()
-            self.loss_history.append(running / steps_per_epoch)
+        for epoch in range(start, p.epochs):
+            self.loss_history.append(self._train_epoch(x, y, opt, sched, steps_per_epoch))
             if not math.isfinite(self.loss_history[-1]):
                 raise FloatingPointError(f"loss diverged at epoch {epoch + 1}")
             if epoch % LOG_EVERY_EPOCHS == 0 or epoch == p.epochs - 1:
                 logger.info("diffusion epoch", extra={"epoch": epoch + 1, "loss": round(self.loss_history[-1], 5)})
+            if (epoch + 1) % CHECKPOINT_EVERY_EPOCHS == 0 and epoch + 1 < p.epochs:
+                self._write_checkpoint(epoch + 1, opt, sched, fingerprint)
+
+    def _train_epoch(
+        self,
+        x: torch.Tensor,
+        y: torch.Tensor,
+        opt: torch.optim.Optimizer,
+        sched: torch.optim.lr_scheduler.LRScheduler,
+        steps: int,
+    ) -> float:
+        batch = self.params.batch_size
+        perm = torch.randperm(len(x), device=self.device)
+        running = 0.0
+        for i in range(steps):
+            idx = perm[i * batch : (i + 1) * batch]
+            loss = self._loss(x[idx], y[idx])
+            opt.zero_grad(set_to_none=True)
+            loss.backward()  # type: ignore[no-untyped-call]
+            nn.utils.clip_grad_norm_(self._net().parameters(), 1.0)
+            opt.step()
+            sched.step()
+            running += loss.item()
+        return running / steps
 
     def _loss(self, x0: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
         """Epsilon-prediction objective ||eps - eps_theta(x_t, t, y)||^2 with label dropout."""
@@ -163,6 +189,79 @@ class DiffusionGenerator(Generator):
         drop = torch.rand(len(y), device=self.device) < self.params.cond_dropout
         y_in = torch.where(drop, torch.full_like(y, model.null_class), y)
         return nn.functional.mse_loss(model(x_t, t, y_in), noise)
+
+    # ------------------------------------------------------------------ checkpoints
+    def _fit_fingerprint(self, data: pd.DataFrame) -> str:
+        """Identifies one fit (data, parameters, seed), so a checkpoint is only resumed by the same fit."""
+        digest = hashlib.sha256()
+        settings = {"params": self.params.model_dump(mode="json"), "seed": self.seed}
+        digest.update(json.dumps(settings, sort_keys=True).encode())
+        digest.update(pd.util.hash_pandas_object(data, index=False).to_numpy().tobytes())
+        return digest.hexdigest()
+
+    def _write_checkpoint(
+        self,
+        epoch: int,
+        opt: torch.optim.Optimizer,
+        sched: torch.optim.lr_scheduler.LRScheduler,
+        fingerprint: str,
+    ) -> None:
+        if self._checkpoint_dir is None:
+            return
+        self._checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        state = {
+            "fingerprint": fingerprint,
+            "epoch": epoch,
+            "model": self._net().state_dict(),
+            "optimizer": opt.state_dict(),
+            # Plain data only. torch < 2.4 (the SageMaker image) keeps OneCycleLR's annealing function in its
+            # state, which the weights_only load refuses; load_state_dict keeps the one __init__ set.
+            "scheduler": {k: v for k, v in sched.state_dict().items() if not callable(v)},
+            "loss_history": list(self.loss_history),
+            "rng_cpu": torch.get_rng_state(),
+            "rng_device": self._device_rng_state(),
+        }
+        final = self._checkpoint_dir / CHECKPOINT_FILE
+        partial = final.with_suffix(".tmp")
+        torch.save(state, partial)
+        partial.replace(final)  # atomic rename: an interruption mid-write never leaves a half-written checkpoint
+        logger.info("wrote checkpoint", extra={"epoch": epoch, "path": str(final)})
+
+    def _resume(self, opt: torch.optim.Optimizer, sched: torch.optim.lr_scheduler.LRScheduler, fingerprint: str) -> int:
+        """Restore training state from the checkpoint directory; return the epoch to continue from."""
+        if self._checkpoint_dir is None or not (self._checkpoint_dir / CHECKPOINT_FILE).exists():
+            return 0
+        path = self._checkpoint_dir / CHECKPOINT_FILE
+        try:
+            state = torch.load(path, map_location="cpu", weights_only=True)
+        except (OSError, RuntimeError, EOFError, pickle.UnpicklingError) as err:
+            logger.warning("ignoring unreadable checkpoint", extra={"path": str(path), "error": str(err)})
+            return 0
+        if not isinstance(state, dict) or state.get("fingerprint") != fingerprint:
+            logger.warning("ignoring checkpoint from a different fit", extra={"path": str(path)})
+            return 0
+        self._net().load_state_dict(state["model"])
+        opt.load_state_dict(state["optimizer"])
+        sched.load_state_dict(state["scheduler"])
+        self.loss_history = [float(v) for v in state["loss_history"]]
+        torch.set_rng_state(state["rng_cpu"])
+        self._set_device_rng_state(state["rng_device"])
+        epoch = int(state["epoch"])
+        logger.info("resumed from checkpoint", extra={"epoch": epoch, "path": str(path)})
+        return epoch
+
+    def _device_rng_state(self) -> list[torch.Tensor]:
+        if self.device.type == "cuda":
+            return list(torch.cuda.get_rng_state_all())
+        if self.device.type == "mps":
+            return [torch.mps.get_rng_state()]
+        return []
+
+    def _set_device_rng_state(self, states: list[torch.Tensor]) -> None:
+        if self.device.type == "cuda" and states:
+            torch.cuda.set_rng_state_all(states)
+        elif self.device.type == "mps" and states:
+            torch.mps.set_rng_state(states[0])
 
     # ------------------------------------------------------------------ sampling
     @torch.no_grad()
