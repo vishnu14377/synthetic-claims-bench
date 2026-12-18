@@ -1,0 +1,6 @@
+# For the launcher and the local test (not for the containers: those use requirements.txt only).
+-r requirements.txt
+boto3
+pyspark==3.5.*
+sagemaker==3.33.0
+six  # imported by sagemaker 3.33.0 but not declared by it; without it `import sagemaker.core` fails

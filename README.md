@@ -158,6 +158,10 @@ training ends. Models register as `PendingManualApproval` with their metrics att
 checks `privacy_pass` before anything is deployed. Serverless is the default endpoint mode;
 real-time endpoints get 20% data capture.
 
+For tables far larger than this benchmark, [`scale_pipeline/`](scale_pipeline) is a separate reference for the
+S3 → PySpark → CTGAN → sharded generation → S3 flow. It was tested locally on fake data on a CPU laptop; its
+SageMaker launcher has not been run against AWS.
+
 ## Engineering standards
 
 - `mypy --strict` across the package. Pydantic models validate configs, hyperparameters, and API requests.

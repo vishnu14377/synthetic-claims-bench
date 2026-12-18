@@ -1,0 +1,20 @@
+{
+  "id_column": "member_id",
+  "discrete_columns": [
+    "sex",
+    "county_code",
+    "plan_type",
+    "dx_primary",
+    "proc_code",
+    "place_of_service",
+    "service_month",
+    "readmit_flag"
+  ],
+  "continuous_columns": ["age", "paid_amount", "allowed_amount"],
+  "drop_columns": ["member_id"],
+  "min_category_count": 50,
+  "split_fractions": {"train": 0.8, "validation": 0.1, "holdout": 0.1},
+  "split_salt": "ctganlab-v1",
+  "stratify_column": "readmit_flag",
+  "sample_size": 2000000
+}

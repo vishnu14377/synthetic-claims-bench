@@ -1,0 +1,8 @@
+# Frozen from the local venv the tests ran in (python 3.12). torch is deliberately NOT constrained: the
+# PyTorch training image brings its own, and generate_shard.py only warns when torch's major.minor differs.
+# Not yet tried inside the SageMaker containers: check the pip resolution in a first pilot job log.
+numpy==2.5.5
+pandas==3.1.2
+rdt==1.19.0
+scikit-learn==1.10.0
+scipy==1.18.1
